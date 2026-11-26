@@ -4,7 +4,7 @@
 
 Use this page when you know the operation and need every argument, its actual Python default and its interactions. Signatures and parameter coverage are generated from the current source; descriptions explain operational choices.
 
-**Version scope:** Fyron 0.3.20b7 (Beta 7). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
+**Version scope:** Fyron 0.3.20b8 (Beta 8). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
 
 ## Reading the tables
 
@@ -67,7 +67,7 @@ def DICOMDownloader(
 | `save_reference_dicom` | `bool` | `False` | Keep one original DICOM instance beside each converted NIfTI series. Unnecessary for DICOM output. Method-level None inherits the constructor setting. |
 | `reference_dicom_name` | `str` | `'reference.dcm'` | File name for the optional reference DICOM, not a path; `.dcm` is appended when missing. Method-level None inherits the constructor setting. Prefer hierarchical layout to avoid cross-series conflicts. |
 | `worker_auth_timeout` (keyword only) | `float` | `120` | Positive finite seconds a worker may wait for parent-coordinated authentication. |
-| `append_study_hash` (keyword only) | `bool` | `True` | True keeps `<label>__<study_hash>`. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. Applies only to full-study folders. |
+| `append_study_hash` (keyword only) | `bool` | `True` | True appends the study hash for full studies or the study-and-series hash for selected series. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. |
 | `write_completion_record` (keyword only) | `bool` | `True` | Write new hidden JSON completion records for verified restarts. False omits new records; it neither deletes existing JSON nor disables token caching. |
 | `request_timeout` (keyword only) | `Optional[float]` | `None` | Positive seconds for each network connect/read wait. This is not a whole-extraction deadline. DICOM also accepts `None` to retain unbounded request waits. |
 | `parallel_job_timeout` (keyword only) | `Optional[float]` | `None` | Positive finite worker execution deadline in seconds, excluding queue wait; `None` disables it. FHIR and DICOM have different constructor defaults, shown in the table. |
@@ -159,7 +159,7 @@ def download_study(
 | `study_layout` | `Literal['hierarchical', 'flat']` | `'hierarchical'` | `"hierarchical"` creates a directory per series inside the study directory. `"flat"` stores instances or per-series NIfTI files directly in the study directory; it does not remove the study folder. |
 | `study_folder_name` | `Optional[object]` | `None` | Optional explicit label for one full-study folder. By default it prefixes a study hash; with hash appending disabled it must be an exact safe unique label. |
 | `save_study_manifest` | `Optional[bool]` | `None` | None inherits `write_manifest`; True/False explicitly enables/disables the study summary. Does not control hidden per-series completion records. |
-| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True keeps `<label>__<study_hash>`. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. Applies only to full-study folders. |
+| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True appends the study hash for full studies or the study-and-series hash for selected series. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. |
 
 ## download from dataframe
 
@@ -201,13 +201,13 @@ def download_from_dataframe(
 | `skip_existing` | `bool` | `True` | True skips only outputs verified by matching completion records. False explicitly permits replacement. Disabling JSON does not make existing files automatically trusted. |
 | `write_manifest` | `bool` | `True` | Whether to write the full-study `study_manifest.json` summary. Independent of per-series completion JSON; unused for individual series. |
 | `study_layout` | `Literal['hierarchical', 'flat']` | `'hierarchical'` | `"hierarchical"` creates a directory per series inside the study directory. `"flat"` stores instances or per-series NIfTI files directly in the study directory; it does not remove the study folder. |
-| `study_folder_name_col` | `Optional[str]` | `None` | Optional input column supplying full-study labels, such as `"ACC_NR"`. Different studies must not collide when hashes are disabled. |
+| `study_folder_name_col` | `Optional[str]` | `None` | Optional input column naming selected-series or full-study folders. Exact names must uniquely identify the requested series or study. |
 | `save_study_manifest` | `Optional[bool]` | `None` | None inherits `write_manifest`; True/False explicitly enables/disables the study summary. Does not control hidden per-series completion records. |
 | `results_csv` | `Optional[Union[str, pathlib.Path]]` | `None` | Optional sensitive CSV of outcome rows and actual paths. Written atomically; keep it separate from downloaded files and client metadata. |
 | `save_reference_dicom` | `Optional[bool]` | `None` | Keep one original DICOM instance beside each converted NIfTI series. Unnecessary for DICOM output. Method-level None inherits the constructor setting. |
 | `reference_dicom_name` | `Optional[str]` | `None` | File name for the optional reference DICOM, not a path; `.dcm` is appended when missing. Method-level None inherits the constructor setting. Prefer hierarchical layout to avoid cross-series conflicts. |
 | `keep_reference_dicom` | `Optional[bool]` | `None` | Deprecated compatibility alias for `save_reference_dicom`; conflicting simultaneous values raise. Prefer the supported name in new code. |
-| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True keeps `<label>__<study_hash>`. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. Applies only to full-study folders. |
+| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True appends the study hash for full studies or the study-and-series hash for selected series. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. |
 | `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 | `show_progress` (keyword only) | `bool` | `True` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 
@@ -251,13 +251,13 @@ def download_from_df(
 | `skip_existing` | `bool` | `True` | True skips only outputs verified by matching completion records. False explicitly permits replacement. Disabling JSON does not make existing files automatically trusted. |
 | `write_manifest` | `bool` | `True` | Whether to write the full-study `study_manifest.json` summary. Independent of per-series completion JSON; unused for individual series. |
 | `study_layout` | `Literal['hierarchical', 'flat']` | `'hierarchical'` | `"hierarchical"` creates a directory per series inside the study directory. `"flat"` stores instances or per-series NIfTI files directly in the study directory; it does not remove the study folder. |
-| `study_folder_name_col` | `Optional[str]` | `None` | Optional input column supplying full-study labels, such as `"ACC_NR"`. Different studies must not collide when hashes are disabled. |
+| `study_folder_name_col` | `Optional[str]` | `None` | Optional input column naming selected-series or full-study folders. Exact names must uniquely identify the requested series or study. |
 | `save_study_manifest` | `Optional[bool]` | `None` | None inherits `write_manifest`; True/False explicitly enables/disables the study summary. Does not control hidden per-series completion records. |
 | `results_csv` | `Optional[Union[str, pathlib.Path]]` | `None` | Optional sensitive CSV of outcome rows and actual paths. Written atomically; keep it separate from downloaded files and client metadata. |
 | `save_reference_dicom` | `Optional[bool]` | `None` | Keep one original DICOM instance beside each converted NIfTI series. Unnecessary for DICOM output. Method-level None inherits the constructor setting. |
 | `reference_dicom_name` | `Optional[str]` | `None` | File name for the optional reference DICOM, not a path; `.dcm` is appended when missing. Method-level None inherits the constructor setting. Prefer hierarchical layout to avoid cross-series conflicts. |
 | `keep_reference_dicom` | `Optional[bool]` | `None` | Deprecated compatibility alias for `save_reference_dicom`; conflicting simultaneous values raise. Prefer the supported name in new code. |
-| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True keeps `<label>__<study_hash>`. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. Applies only to full-study folders. |
+| `append_study_hash` (keyword only) | `Optional[bool]` | `None` | True appends the study hash for full studies or the study-and-series hash for selected series. False requires an exact safe label and rejects collisions. A method-level None inherits the constructor setting. |
 | `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 | `show_progress` (keyword only) | `bool` | `True` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 

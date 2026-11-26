@@ -424,7 +424,7 @@ wheels = [
 
 [[package]]
 name = "fyron"
-version = "0.3.20b7"
+version = "0.3.20b8"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },

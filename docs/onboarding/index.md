@@ -11,7 +11,7 @@ This first walkthrough uses three invented patient IDs. Choose **one** query rou
 Install Fyron in your project:
 
 ```bash
-uv add "fyron==0.3.20b7"
+uv add "fyron==0.3.20b8"
 ```
 
 Use Python 3.11+ and your administrator's approved access settings. All IDs and values below are synthetic. The HTTP route needs your own permitted service and matching IDs. The SQL route runs invented rows on your PostgreSQL connection without creating tables.

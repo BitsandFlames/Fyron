@@ -256,6 +256,8 @@ Never log SQL, bound values or remote database error text. Early stream closure
 is incomplete; failed batches must not be presented as successful partial results.
 No automatic retries or transaction rollback are implied.
 
+In Beta 8, selected-series batches also accept `study_folder_name_col`. The default suffix hashes both UIDs; exact labels must be unique per series. Keep `download_full_study=False` for these batches.
+
 DICOM full-study folders retain hashes by default. `append_study_hash=False`
 uses exact explicit labels from `study_folder_name` / `study_folder_name_col`;
 reject unsafe labels and cross-study/case collisions before requests. The option

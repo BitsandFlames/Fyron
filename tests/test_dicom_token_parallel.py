@@ -94,7 +94,8 @@ def test_token_coordinator_failure_redacts_credentials(provider, monkeypatch):
     assert not any(t.name.startswith("fyron-token-") for t in threading.enumerate())
 
 
-def test_parallel_full_study_exact_labels_without_json(provider, monkeypatch, tmp_path):
+@pytest.mark.parametrize("full_study", [True, False])
+def test_parallel_exact_labels_without_json(provider, monkeypatch, tmp_path, full_study):
     """Exercise new naming/record options through actual spawned download workers."""
     import fyron.dicom.client as module
     monkeypatch.setattr(module.mp, 'Pool', mp.get_context('spawn').Pool)
@@ -105,8 +106,9 @@ def test_parallel_full_study_exact_labels_without_json(provider, monkeypatch, tm
                 output_format='dicom', num_processes=2,
                 write_completion_record=False) as loader:
             result = loader.download_from_dataframe(
-                pd.DataFrame({'study':['1.2.101','1.2.102'], 'ACC_NR':['001','002']}),
-                output_dir=tmp_path, study_uid_col='study', download_full_study=True,
+                pd.DataFrame({'study':['1.2.101','1.2.102'], 'series':['1.2.101.1','1.2.102.1'],
+                              'ACC_NR':['001','002']}),
+                output_dir=tmp_path, study_uid_col='study', series_uid_col='series', download_full_study=full_study,
                 study_folder_name_col='ACC_NR', append_study_hash=False,
                 study_layout='flat', save_study_manifest=False)
     assert len(result) == 2 and result.error.isna().all()

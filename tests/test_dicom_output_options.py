@@ -137,3 +137,31 @@ def test_arbitrary_column_names_and_duplicate_tasks():
     rows = pd.DataFrame({'Study UID':['1.2.3','1.2.3'],'Acc Nr':['00123','00123']})
     tasks = _build_tasks(rows, 'Study UID', 'Series UID', True, 'Acc Nr', False)
     assert tasks == [('1.2.3', None, True, '00123')]
+
+
+@pytest.mark.parametrize("append_hash", [False, True])
+def test_named_selected_series_nifti(tmp_path, append_hash):
+    instances = [pydicom.dcmread(p) for p in make_dicom_series(tmp_path / "source")]
+    study, series = str(instances[0].StudyInstanceUID), str(instances[0].SeriesInstanceUID)
+    df = pd.DataFrame({"study_instance_uid": [study], "series_instance_uid": [series], "acsn": ["001"]})
+    with DICOMDownloader(dicom_web_url="https://example.org", output_format="nifti",
+                         save_reference_dicom=True, reference_dicom_name="meta.dcm") as loader:
+        loader.client.iter_series = Mock(return_value=iter(instances))
+        loader.client.iter_study = Mock(side_effect=AssertionError("unexpected full study"))
+        opts = dict(output_dir=tmp_path / "out", study_folder_name_col="acsn",
+                    append_study_hash=append_hash, show_progress=False)
+        result = loader.download_from_df(df, **opts)
+        target = tmp_path / "out" / ("001__" + loader.download_id(study, series) if append_hash else "001")
+        assert result.error.isna().all()
+        assert result.path.tolist() == [str(target)]
+        assert (target / "meta.dcm").is_file()
+        assert (target / f"{series}.nii.gz").is_file()
+        assert loader.download_from_dataframe(df, **opts).skipped.all()
+        if not append_hash:
+            other = df.assign(series_instance_uid="1.2.3.99")
+            with pytest.raises(ValueError, match="collide"):
+                loader.download_from_dataframe(pd.concat([df, other]), **opts)
+            with pytest.raises(ValueError, match="different|unverifiable"):
+                loader.download_from_dataframe(other, skip_existing=False, **opts)
+        loader.client.iter_series.assert_called_once()
+        loader.client.iter_study.assert_not_called()

@@ -133,7 +133,7 @@ def _add_dicom_download_parser(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--request-timeout", type=float, default=None)
     p.add_argument("--parallel-job-timeout", type=float, default=None)
     p.add_argument("--no-study-manifest", action="store_true")
-    p.add_argument("--no-study-hash", action="store_true", help="Use exact unique study-folder labels")
+    p.add_argument("--no-study-hash", action="store_true", help="Use exact unique study or selected-series folder labels")
     p.add_argument("--no-completion-record", action="store_true", help="Omit per-series JSON completion records")
     p.add_argument("--results-csv", default=None)
     p.set_defaults(func=_cmd_dicom_download)

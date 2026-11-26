@@ -1,6 +1,6 @@
 # DICOMDownloader
 
-**Version scope:** Fyron 0.3.20b7 (Beta 7). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b8 (Beta 8). Selected-series folder naming requires Beta 8. The earlier full-study naming and reporting options require Beta 5 or newer.
 
 ## Find the right operation
 
@@ -13,7 +13,7 @@ Download source DICOM when you need the complete instances and metadata. Choose 
 | One selected series | `download_series` | study UID, series UID, `skip_existing` |
 | All returned series in one study | `download_study` | `study_layout`, `study_folder_name` |
 | Whole studies from a table | `download_from_dataframe` | `download_full_study=True`, `study_uid_col` |
-| Exact accession-number folders | full-study methods | label/label column plus `append_study_hash=False` |
+| Exact accession-number folders | full studies or selected-series batches | label/label column plus `append_study_hash=False` |
 | Preserve source instances | constructor | `output_format="dicom"` |
 | One volume per series | constructor | `output_format="nifti"`; optional reference DICOM |
 | Detailed batch accounting | DataFrame methods | `return_report=True`, optional `results_csv` |
@@ -60,7 +60,7 @@ Output is `dicom_out/00123/<SOPInstanceUID>.dcm`, with no new JSON sidecars. Eac
 
 | Control | Default behavior | Alternative and consequence |
 | --- | --- | --- |
-| `append_study_hash` | Append study hash to custom labels | False requires exact safe, unique labels |
+| `append_study_hash` | Append study or series hash to custom labels | False requires exact safe, unique labels |
 | `study_layout` | Per-series folders | `"flat"` removes series folders, retaining the study folder |
 | `save_study_manifest` | Inherit `write_manifest` | False omits the study summary JSON |
 | constructor `write_completion_record` | Write per-series completion JSON | False omits new records, so new files cannot be verified for later skips |
@@ -386,7 +386,7 @@ The input DataFrame should contain one row per requested series unless `download
 | --- | --- |
 | `study_instance_uid` | Study UID used for every request. |
 | `series_instance_uid` | Series UID used for per-series downloads. |
-| optional label column | Can be used as `study_folder_name_col` for human-readable full-study folders. |
+| optional label column | Can be used as `study_folder_name_col` for human-readable full-study or selected-series folders (see version note below). |
 
 ## Study Versus Series Downloads
 
@@ -397,6 +397,25 @@ The input DataFrame should contain one row per requested series unless `download
 | `download_from_df` | A cohort CSV/DataFrame contains UIDs. | One row per result in the returned result table. |
 
 Use `output_format="dicom"` when later writing DICOM SEG because SEG export needs source-referenced DICOM slices. Use `output_format="nifti"` when the next step is local image processing, BOA-like processing, or array-based analysis. Use `output_format="nifti", save_reference_dicom=True` when the analysis should run on NIfTI but metadata provenance still needs one original source DICOM.
+
+### Name selected-series folders from a column
+
+Starting with Beta 8, a selected series can write directly to a folder named from a DataFrame column. Versions through Beta 7 support column-based naming for full studies only.
+
+```python
+results = downloader.download_from_dataframe(
+    df=df_candidates,
+    output_dir="downloads",
+    study_uid_col="study_instance_uid",
+    series_uid_col="series_instance_uid",
+    download_full_study=False,
+    study_folder_name_col="acsn",
+    append_study_hash=True,
+    results_csv="download_results.csv",
+)
+```
+
+With hashing enabled, the destination is `downloads/<acsn>__<series_hash>/`. The suffix uses both UIDs, so two selected series from the same study can share an accession. With `append_study_hash=False`, the destination is `downloads/<acsn>/`; each label must be a safe folder name unique to one series. Case-insensitive collisions raise before retrieval. The CSV `path` gives the actual destination. With NIfTI and reference DICOM enabled, the NIfTI and reference file sit together in that folder. The CLI equivalents are `--study-folder-col acsn` and optionally `--no-study-hash`.
 
 ### Multiple Studies Per Patient
 

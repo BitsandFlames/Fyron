@@ -1,6 +1,6 @@
 # FHIR SQL
 
-**Version scope:** Fyron 0.3.20b7 (Beta 7). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b8 (Beta 8). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
 
 ## Find the right operation
 

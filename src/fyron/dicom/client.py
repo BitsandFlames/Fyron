@@ -37,7 +37,7 @@ from ..fhir._client_credentials import _ClientCredentialsAuth
 from ..fhir._device_auth import _DeviceAuth
 from ..fhir._workers import PipeAuth as _WorkerAuth
 from ..console import info
-from .._completion import verified_files, publish_files
+from .._completion import marker_path, verified_files, publish_files
 from .._client_io import atomic_csv, task_row, extraction_report
 from .._http import DICOMSession, private_transport
 
@@ -183,7 +183,7 @@ class DICOMDownloader:
     worker_auth_timeout
         Positive worker token-wait timeout in seconds (default 120).
     append_study_hash
-        Append a hash to custom full-study folder labels (default True).
+        Append a hash to custom study or series folder labels (default True).
         False requires exact safe labels unique to each study.
     write_completion_record
         Write per-series completion JSON for verified skips (default True).
@@ -262,7 +262,7 @@ class DICOMDownloader:
         worker_auth_timeout
             Positive maximum worker wait for a token in seconds (default 120).
         append_study_hash
-            Append a study hash to custom full-study folder labels by default.
+            Append the study or series download hash to custom folder labels by default.
             False requires an exact safe label and rejects conflicting studies.
         write_completion_record
             Write per-series JSON records for verified skips. False preserves
@@ -493,7 +493,7 @@ class DICOMDownloader:
             self.reference_dicom_name = self._normalize_reference_dicom_name(reference_dicom_name)
         study_uid, series_uid, download_full_study, study_folder_name = task
         try:
-            if download_full_study or series_uid is None:
+            if download_full_study:
                 return self.download_study(
                     study_uid=study_uid,
                     output_dir=output_dir,
@@ -504,6 +504,12 @@ class DICOMDownloader:
                     save_study_manifest=save_study_manifest,
                     append_study_hash=append_study_hash,
                 )
+            if study_folder_name is not None:
+                append_hash = self.append_study_hash if append_study_hash is None else append_study_hash
+                name = self._study_output_dir_name(study_uid, study_folder_name, append_hash, series_uid)
+                return [self._download_series_to_dir(
+                    study_uid, series_uid, pathlib.Path(output_dir) / name, skip_existing
+                )]
             return [
                 self.download_series(
                     study_uid=study_uid,
@@ -696,7 +702,7 @@ class DICOMDownloader:
         When ``download_full_study`` is True, ``study_layout`` controls folder layout (see
         :meth:`download_study`). ``write_manifest`` / ``save_study_manifest`` apply only to
         full-study rows. If ``study_folder_name_col`` is set, that column's string value
-        (per row) prefixes the hashed study id under ``output_dir``. Repeated tasks
+        (per row) prefixes the hashed study or series id under ``output_dir``. Repeated tasks
         for the same study/series and resolved output folder are downloaded once.
 
         Parameters
@@ -721,7 +727,7 @@ class DICOMDownloader:
             Full-study layout: ``"hierarchical"`` for per-series folders or
             ``"flat"`` for all series directly under the study folder.
         study_folder_name_col
-            Optional DataFrame column used as a readable prefix before the study hash.
+            Column naming each selected series or full-study folder.
         save_study_manifest
             Optional override for ``write_manifest`` in full-study downloads.
         results_csv
@@ -733,7 +739,7 @@ class DICOMDownloader:
         reference_dicom_name
             One-call override for the retained metadata DICOM file name.
         append_study_hash
-            Override the constructor setting for custom full-study folders.
+            Override the constructor setting for custom folder names.
             False uses exact safe labels and rejects collisions before downloads.
         keep_reference_dicom
             Deprecated alias for ``save_reference_dicom`` kept for older scripts.
@@ -774,9 +780,10 @@ class DICOMDownloader:
             study_folder_name_col=study_folder_name_col,
             append_study_hash=append_hash,
         )
-        if download_full_study and not append_hash:
-            for uid, _, _, label in tasks:
-                _check_exact_study_directory(output_dir / self._study_output_dir_name(uid, label, False), uid)
+        if not append_hash and (download_full_study or study_folder_name_col is not None):
+            for uid, series, _, label in tasks:
+                name = self._study_output_dir_name(uid, label, False, series)
+                _check_exact_study_directory(output_dir / name, uid, series)
         results: List[DicomResult] = []
         if self.num_processes > 1 and not (
             self.dicom_user or self.dicom_password
@@ -897,7 +904,7 @@ class DICOMDownloader:
         study_layout
             Full-study output layout.
         study_folder_name_col
-            Optional DataFrame column for human-readable study folder names.
+            Column naming each selected series or full-study folder.
         save_study_manifest
             Optional full-study manifest override.
         results_csv
@@ -907,7 +914,7 @@ class DICOMDownloader:
         reference_dicom_name
             One-call override for the retained metadata DICOM file name.
         append_study_hash
-            Override the constructor setting for custom full-study folders.
+            Override the constructor setting for custom folder names.
             False uses exact safe labels and rejects collisions before downloads.
         keep_reference_dicom
             Deprecated alias for ``save_reference_dicom``.
@@ -1057,27 +1064,27 @@ class DICOMDownloader:
 
     @staticmethod
     def _study_output_dir_name(study_uid: str, study_folder_name: Optional[object],
-                               append_study_hash: bool = True) -> str:
+                               append_study_hash: bool = True, series_uid: Optional[str] = None) -> str:
         """Resolve a study-specific directory, optionally with a readable prefix."""
         _validate_input_uid(study_uid)
         if not append_study_hash:
             return _exact_study_label(study_folder_name)
         if study_folder_name is None:
-            return DICOMDownloader.download_id(study_uid)
+            return DICOMDownloader.download_id(study_uid, series_uid)
         try:
             if bool(pd.isna(study_folder_name)):
-                return DICOMDownloader.download_id(study_uid)
+                return DICOMDownloader.download_id(study_uid, series_uid)
         except (TypeError, ValueError):
             pass
         raw = str(study_folder_name).strip()
         if not raw:
-            return DICOMDownloader.download_id(study_uid)
+            return DICOMDownloader.download_id(study_uid, series_uid)
         forbidden = '<>:"/\\|?*\n\r\t'
         safe = "".join(ch if ch not in forbidden and ord(ch) >= 32 else "_" for ch in raw)
         safe = safe.strip(" .")
         if not safe:
-            return DICOMDownloader.download_id(study_uid)
-        study_id = DICOMDownloader.download_id(study_uid)
+            return DICOMDownloader.download_id(study_uid, series_uid)
+        study_id = DICOMDownloader.download_id(study_uid, series_uid)
         # Bound bytes rather than characters for multibyte patient labels.
         prefix = safe.encode("utf-8")[:240 - len(study_id) - 2].decode("utf-8", errors="ignore")
         return f"{prefix}__{study_id}"
@@ -1098,13 +1105,13 @@ def _validate_instance_identity(instance, study_uid, series_uid=None):
     except (AttributeError, TypeError, ValueError):
         raise _DICOMValidationError("identity") from None
 
-def _validate_input_uid(value):
+def _validate_input_uid(value, field="StudyInstanceUID"):
     """Reject missing/non-string UIDs before hashing or making requests."""
     if not isinstance(value, str) or not value or len(value) > 64:
-        raise ValueError("StudyInstanceUID values must be nonmissing DICOM UID strings; preserve strings when reading CSV.")
+        raise ValueError(f"{field} values must be nonmissing DICOM UID strings; preserve strings when reading CSV.")
     if any(not component.isascii() or not component.isdigit() or
            (len(component) > 1 and component.startswith("0")) for component in value.split(".")):
-        raise ValueError("StudyInstanceUID values must contain valid numeric UID components.")
+        raise ValueError(f"{field} values must contain valid numeric UID components.")
 
 
 def _exact_study_label(value):
@@ -1121,7 +1128,7 @@ def _exact_study_label(value):
     return label
 
 
-def _check_exact_study_directory(directory, study_uid):
+def _check_exact_study_directory(directory, study_uid, series_uid=None):
     """Prevent reusing an exact-label folder for another or unidentifiable study."""
     if directory.is_symlink():
         raise ValueError("Study output directory must not be a symbolic link.")
@@ -1135,6 +1142,29 @@ def _check_exact_study_directory(directory, study_uid):
         raise ValueError("Study output path is not a directory.")
     children = list(directory.iterdir())
     if not children:
+        return
+    if series_uid is not None:
+        for fmt in ("dicom", "nifti"):
+            key = f"{fmt}:{series_uid}"
+            files = verified_files(directory, key)
+            if files and set(children) == {*files, marker_path(directory, key)}:
+                if not any(path.is_symlink() for path in children):
+                    return
+        # With completion JSON disabled, identify the series from its original
+        # DICOMs or the UID-named NIfTI generated by this downloader.
+        for path in children:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Cannot verify existing series folder.")
+            if path.name == f"{series_uid}.nii.gz":
+                continue
+            if path.suffix.lower() == ".dcm":
+                try:
+                    ds = pydicom.dcmread(path, stop_before_pixels=True)
+                except (OSError, pydicom.errors.InvalidDicomError):
+                    raise ValueError("Existing series identity cannot be verified.") from None
+                if (ds.get("StudyInstanceUID"), ds.get("SeriesInstanceUID")) == (study_uid, series_uid):
+                    continue
+            raise ValueError("Existing folder contains different or unverifiable series outputs.")
         return
     evidence = False
     manifest = directory / "study_manifest.json"
@@ -1226,7 +1256,9 @@ def _build_tasks(
         _validate_input_uid(study_uid)
         series_uid = row.get(series_uid_col) if not download_full_study else None
         folder_label: Optional[str] = None
-        if download_full_study and study_folder_name_col:
+        if not download_full_study:
+            _validate_input_uid(series_uid, "SeriesInstanceUID")
+        if study_folder_name_col is not None:
             v = row[study_folder_name_col]
             if v is not None:
                 try:
@@ -1236,12 +1268,14 @@ def _build_tasks(
                     pass
             if v is not None:
                 folder_label = (str(v).strip() or None) if append_study_hash else _exact_study_label(v)
-        folder = DICOMDownloader._study_output_dir_name(study_uid, folder_label, append_study_hash) if download_full_study else None
-        if download_full_study and not append_study_hash:
+        named = download_full_study or study_folder_name_col is not None
+        folder = (DICOMDownloader._study_output_dir_name(study_uid, folder_label, append_study_hash, series_uid)
+                  if named else None)
+        if named:
             collision_key = folder.casefold()
-            if collision_key in folders and folders[collision_key] != (study_uid, folder):
-                raise ValueError("Study folder labels collide; use a unique label per study or enable append_study_hash.")
-            folders[collision_key] = (study_uid, folder)
+            if collision_key in folders and folders[collision_key] != (study_uid, series_uid, folder):
+                raise ValueError("Folder labels collide; use a unique label per selected study or series, or enable append_study_hash.")
+            folders[collision_key] = (study_uid, series_uid, folder)
         key = (study_uid, series_uid, folder)
         if key not in seen:
             tasks.append((study_uid, series_uid, download_full_study, folder_label))
@@ -1370,7 +1404,7 @@ def main() -> int:
     parser.add_argument(
         "--study-folder-col",
         default=None,
-        help="CSV column whose value names each study folder when using --full-study",
+        help="CSV column naming each selected series or full-study folder",
     )
     parser.add_argument(
         "--no-study-manifest",
@@ -1380,7 +1414,7 @@ def main() -> int:
     parser.add_argument("--request-timeout", type=float, default=None)
     parser.add_argument("--parallel-job-timeout", type=float, default=None)
     parser.add_argument("--no-study-hash", action="store_true",
-                        help="Use exact unique study-folder labels without appending a hash")
+                        help="Use exact unique study or selected-series folder labels")
     parser.add_argument("--no-completion-record", action="store_true",
                         help="Do not write per-series JSON completion records")
     parser.add_argument("--results-csv", default=None)

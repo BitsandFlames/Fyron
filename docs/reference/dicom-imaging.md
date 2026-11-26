@@ -68,7 +68,7 @@ DICOMDownloader(self, auth: Optional[Union[Auth, requests.Session]] = None, dico
 | `save_reference_dicom` | no | `bool` | `False` | When writing NIfTI output, keep one original DICOM slice beside the NIfTI as lightweight metadata/provenance. |
 | `reference_dicom_name` | no | `str` | `'reference.dcm'` | File name for the retained metadata DICOM. |
 | `worker_auth_timeout` | no | `float` | `120` | Positive worker token-wait timeout in seconds (default 120). |
-| `append_study_hash` | no | `bool` | `True` | Append a hash to custom full-study folder labels (default True). False requires exact safe labels unique to each study. |
+| `append_study_hash` | no | `bool` | `True` | Append a hash to custom study or series folder labels (default True). False requires exact safe labels unique to each study. |
 | `write_completion_record` | no | `bool` | `True` | Write per-series completion JSON for verified skips (default True). False preserves existing-file protection without writing new records. |
 | `request_timeout` | no | `Optional[float]` | `None` | Optional positive per-request timeout in seconds; None preserves unbounded requests. |
 | `parallel_job_timeout` | no | `Optional[float]` | `None` | Optional positive execution deadline for parallel tasks, excluding queue time. |
@@ -201,13 +201,13 @@ DICOMDownloader.download_from_dataframe(self, df: pd.DataFrame, output_dir: Unio
 | `skip_existing` | no | `bool` | `True` | If True, skip rows whose expected DICOM or NIfTI outputs already exist. |
 | `write_manifest` | no | `bool` | `True` | Write full-study manifests when ``download_full_study=True``. |
 | `study_layout` | no | `Literal['hierarchical', 'flat']` | `'hierarchical'` | Full-study layout: ``"hierarchical"`` for per-series folders or ``"flat"`` for all series directly under the study folder. |
-| `study_folder_name_col` | no | `Optional[str]` | `None` | Optional DataFrame column used as a readable prefix before the study hash. |
+| `study_folder_name_col` | no | `Optional[str]` | `None` | Column naming each selected series or full-study folder. |
 | `save_study_manifest` | no | `Optional[bool]` | `None` | Optional override for ``write_manifest`` in full-study downloads. |
 | `results_csv` | no | `Optional[Union[str, pathlib.Path]]` | `None` | Optional CSV path where the returned result table is also saved. |
 | `save_reference_dicom` | no | `Optional[bool]` | `None` | One-call override for the constructor setting. When True and ``output_format="nifti"``, retain one source DICOM slice beside each NIfTI output. |
 | `reference_dicom_name` | no | `Optional[str]` | `None` | One-call override for the retained metadata DICOM file name. |
 | `keep_reference_dicom` | no | `Optional[bool]` | `None` | Deprecated alias for ``save_reference_dicom`` kept for older scripts. |
-| `append_study_hash` | no | `Optional[bool]` | `None` | Override the constructor setting for custom full-study folders. False uses exact safe labels and rejects collisions before downloads. |
+| `append_study_hash` | no | `Optional[bool]` | `None` | Override the constructor setting for custom folder names. False uses exact safe labels and rejects collisions before downloads. |
 | `return_report` | no | `bool` | `False` | Return data plus per-task rows and summary tables instead of only data. |
 | `show_progress` | no | `bool` | `True` | Display task progress; disable for quiet or JSON-log workflows. |
 
@@ -239,13 +239,13 @@ DICOMDownloader.download_from_df(self, df: pd.DataFrame, output_dir: Union[str, 
 | `skip_existing` | no | `bool` | `True` | If True, skip outputs that already exist. |
 | `write_manifest` | no | `bool` | `True` | Write full-study manifests when applicable. |
 | `study_layout` | no | `Literal['hierarchical', 'flat']` | `'hierarchical'` | Full-study output layout. |
-| `study_folder_name_col` | no | `Optional[str]` | `None` | Optional DataFrame column for human-readable study folder names. |
+| `study_folder_name_col` | no | `Optional[str]` | `None` | Column naming each selected series or full-study folder. |
 | `save_study_manifest` | no | `Optional[bool]` | `None` | Optional full-study manifest override. |
 | `results_csv` | no | `Optional[Union[str, pathlib.Path]]` | `None` | Optional path for saving the returned result table. |
 | `save_reference_dicom` | no | `Optional[bool]` | `None` | One-call override for retaining a source DICOM beside NIfTI outputs. |
 | `reference_dicom_name` | no | `Optional[str]` | `None` | One-call override for the retained metadata DICOM file name. |
 | `keep_reference_dicom` | no | `Optional[bool]` | `None` | Deprecated alias for ``save_reference_dicom``. |
-| `append_study_hash` | no | `Optional[bool]` | `None` | Override the constructor setting for custom full-study folders. False uses exact safe labels and rejects collisions before downloads. |
+| `append_study_hash` | no | `Optional[bool]` | `None` | Override the constructor setting for custom folder names. False uses exact safe labels and rejects collisions before downloads. |
 | `return_report` | no | `bool` | `False` | Return data plus per-task rows and summary tables instead of only data. |
 | `show_progress` | no | `bool` | `True` | Display task progress; disable for quiet or JSON-log workflows. |
 
