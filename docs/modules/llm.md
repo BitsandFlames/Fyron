@@ -1,67 +1,68 @@
-# LLM
+# LLM workflows
 
-Use `LLMAgent` to ask a question about one document, extract the same evidence across a cohort, or summarize several records for a patient. Configure an approved model endpoint before sending research documents. Review generated answers against their sources before using them as research labels.
-
-Build a Python agent that chooses among your own functions and Fyron readers. [Hands-on harness guide](llm/harness.md)
+One report can answer several research questions. Several reports can also contribute to one patient timeline. In Fyron, choose the **unit of work** first: one text, one document per question, or one group of documents. Then choose the instructions and context the model should receive.
 
 ## Document workflows
 
-| I want to… | Start here |
-| --- | --- |
-| Ask several questions per report or add a date to the prompt | [Prompt templates and context](llm/prompts.md) |
-| Start with a column of links to text files or PDFs | [Documents from URLs](llm/urls.md) |
-| Create a patient timeline or combine reviewed answers | [Grouped summaries](llm/summaries.md) |
-
-These three workflows are available in Beta 6. The single-prompt methods below are also available in Beta 5.
-
-## LLMs and Agents
-
-| Task | Start here |
-| --- | --- |
-| Run prompts from Python | [Configure LLMAgent](#llmagent), then use [DataFrame](#promptdataframe) or [document prompts](#promptdocuments) |
-| Give an assistant reusable Fyron knowledge | [Install the Fyron skill](../agent-skill.md) |
-| Read the packaged instructions | [SKILL.md](../ai/fyron-skill/SKILL.md) |
-| Ask an assistant to build a workflow | [AI Assistant Guide](../agents.md#quick-start-prompt) and [prompt recipes](../agents.md#hands-on-prompt-recipes) |
-| Preserve the source of generated evidence | [FHIR LLM Evidence example](../examples/fhir-llm-extracted-evidence.md) |
-| Record inputs, settings, and outputs | [Audit & Provenance](audit.md#minimal-example) |
-
-See [Safe Network Diagnostics](../diagnostics.md) for logging, error handling, batch outcome counts, and sensitive-result handling.
-
-## Responsible Use Pattern
-
-- Keep prompts explicit and reusable.
-- Store the source text/file identifier with every generated answer.
-- Review outputs before using them as labels or report text.
-- Use deterministic code for final statistics and clinical endpoints.
-- Avoid sending sensitive data to external providers unless the deployment has been approved.
+| Start with | Use | Result |
+| --- | --- | --- |
+| One piece of text | `agent.prompt()` | One answer string |
+| A DataFrame and one question | `agent.prompt_dataframe()` | A copy of your table with an answer column |
+| A table of documents and named questions | [Prompt templates and context](llm/prompts.md) | One row per applicable document and prompt |
+| URLs pointing to reports | [Documents from URLs](llm/urls.md) | The same answer table after local text extraction |
+| One fixed decision per report, or a classifier probability | [Decision models (System 1)](llm/decisions.md) | A validated research label or a thresholded prediction |
+| Several documents or reviewed answers per patient | [Grouped summaries](llm/summaries.md) | One row per group and selected summary prompt |
 
 ## Import
 
-```python
-from fyron import LLMAgent
+The examples use Fyron Beta 6. Configure an approved model endpoint in your shell before starting Python. For an OpenAI-compatible Chat Completions service, substitute the base URL and deployed model name supplied by your administrator:
+
+```bash
+export LLM_PROVIDER=anyllm
+export LLM_BASE_URL=https://model.example.org
+export LLM_MODEL=example-model
+# Provide LLM_API_KEY through your environment or credential manager.
 ```
 
 ## `LLMAgent`
 
 ```python
-agent = LLMAgent(
-    provider="openai",
-    api_key="...",
-    model="gpt-4.1-mini",
-)
+from fyron.llm import LLMAgent
+
+agent = LLMAgent()
+answer = agent.prompt("Quote the follow-up recommendation: Repeat imaging in six weeks.")
+print(answer)
 ```
+
+### Ask several questions per document
+
+Once the first request works, give each research question a name. The template tutorial starts with a JSON file, runs two of its questions on three synthetic documents, and shows how to check the five resulting rows. [Write and run a prompt pack](llm/prompts.md)
+
+### Start from a document URL column
+
+For a table of links, supply `url_col` instead of `text_col`. Fyron downloads each applicable document once per call and can use separate credentials for the document service. [Read plain text or PDF from URLs](llm/urls.md)
+
+### Summarize original documents or reviewed answers
+
+Use original documents when the model needs their full wording. To build on reviewed extractions, select the earlier answer names and apply a summary template to the group. [Build a patient timeline](llm/summaries.md)
+
+## Responsible Use Pattern
+
+Use synthetic text for your first request. For research runs, check that your endpoint is approved for both the source text and the context columns. Review generated answers against the cited records before using them as labels. [Trace results and retry missing documents](../onboarding/reconciliation.md)
+
+## Python method reference
 
 ### Constructor Parameters
 
 | Parameter | Required | Type | Default | Description |
 | --- | --- | --- | --- | --- |
-| `provider` | no | `str | None` | env `LLM_PROVIDER` or `"openai"` | `"openai"`, `"anyllm"`, or `"custom"`. |
-| `base_url` | no | `str | None` | env `LLM_BASE_URL` or OpenAI URL | API base URL or custom endpoint. |
-| `api_key` | conditionally | `str | None` | env `LLM_API_KEY` | Required for `openai` and `anyllm` unless `auth_required=False`. |
-| `model` | no | `str | None` | env `LLM_MODEL` or `"gpt-4.1-mini"` | Model name. |
+| `provider` | no | `optional string` | env `LLM_PROVIDER` or `"openai"` | `"openai"`, `"anyllm"`, or `"custom"`. |
+| `base_url` | no | `optional string` | env `LLM_BASE_URL` or OpenAI URL | API base URL or custom endpoint. |
+| `api_key` | conditionally | `optional string` | env `LLM_API_KEY` | Required for `openai` and `anyllm` unless `auth_required=False`. |
+| `model` | no | `optional string` | env `LLM_MODEL` or `"gpt-4.1-mini"` | Model name. |
 | `timeout` | no | `int | None` | env `LLM_TIMEOUT` or `30` | Request timeout. |
-| `extra_headers` | no | `dict | None` | `None` | Additional HTTP headers. |
-| `auth_required` | no | `bool | None` | provider-dependent | Whether missing API key should raise. |
+| `extra_headers` | no | `optional dict` | `None` | Additional HTTP headers. |
+| `auth_required` | no | `optional boolean` | provider-dependent | Whether missing API key should raise. |
 | `verify_ssl` | no | `bool` | `True` | Verify TLS certificates. |
 
 ## `prompt` / `chat`
@@ -69,7 +70,7 @@ agent = LLMAgent(
 Sends one prompt. `chat` is an alias for `prompt`.
 
 ```python
-response = agent.prompt("Summarize the cohort in three bullet points.")
+response = agent.prompt("Quote the recommendation from this note: Repeat imaging in six weeks.")
 ```
 
 | Parameter | Required | Default | Description |
@@ -172,19 +173,8 @@ Alias: `run_on_directory`.
 
 ## Practical Tips
 
-- Do not send protected health information to external APIs unless your deployment and agreements allow it.
-- Use `output_csv` for batch prompts so runs are auditable.
-- Keep prompts version-controlled when using LLM outputs in research workflows.
-- Treat LLM outputs as extracted/narrative assistance, not ground truth.
+Save the exact prompt pack and model configuration used for the study. Keep document IDs and source mappings with your reviewed results. [Audit and provenance](audit.md#minimal-example)
 
-## Ask several questions per document
+## LLMs and Agents
 
-Choose named questions, filter by document category and control the metadata sent with each text. [Prompt templates and context](llm/prompts.md)
-
-## Summarize original documents or reviewed answers
-
-Group by patient, encounter or category and inspect each summary’s contributing sources. [Grouped summaries](llm/summaries.md)
-
-## Start from a document URL column
-
-Fetch plain text and text-bearing PDFs from public or authenticated document services. [Documents from URLs](llm/urls.md)
+If the next document to read depends on an earlier answer, the [agent harness tutorial](llm/harness.md) shows how to let a model choose among registered Python functions. To help a coding assistant write Fyron scripts, start with the [Fyron skill](../agent-skill.md) or the [AI Assistant Guide](../agents.md).

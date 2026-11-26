@@ -1,6 +1,7 @@
 """Named text prompts and traceable DataFrame summaries."""
 
 import json
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from threading import local
@@ -67,9 +68,48 @@ def _select(pack, names):
     return [indexed[n] for n in names]
 
 
+def _retry_key(row, groups):
+    if groups:
+        identity = tuple(row[k] for k in groups)
+    else:
+        try:
+            identity = (row["sources"]["S1"]["document_id"],)
+        except (KeyError, TypeError):
+            raise ValueError("Document retries require the original sources mapping.") from None
+    return (*identity, row["prompt_name"])
+
+
+def _source_identity(source):
+    if "document_id" in source:
+        return ("document", source["document_id"])
+    return (source["prompt_name"], frozenset(Counter(
+        _source_identity(child) for child in source["sources"].values()
+    ).items()))
+
+
+def _retry_targets(previous, groups, columns, pack, statuses):
+    if not isinstance(previous, pd.DataFrame) or not previous.columns.is_unique or set(columns) - set(previous.columns):
+        raise ValueError("retry_from must contain the prior result columns for this workflow.")
+    allowed = {"failed", "incomplete", "partial", "oversized"}
+    selected = set(_names(statuses)) if statuses is not None else {"failed", "incomplete"}
+    if not selected or selected - allowed:
+        raise ValueError("Choose failed, incomplete, partial or oversized for retry_statuses.")
+    names = {template["name"] for template in pack}
+    targets = {}
+    seen = set()
+    for pos, row in enumerate(previous.to_dict("records")):
+        key = _retry_key(row, groups)
+        if key in seen:
+            raise ValueError("Duplicate task in retry_from.")
+        seen.add(key)
+        if row["status"] in selected and row["prompt_name"] in names:
+            targets[key] = pos
+    return targets
+
+
 def _run(agent, df, *, prompts, prompt_names, text_col, document_id_col, group_cols,
          keep_cols, order_by, context_cols, category_col, max_input_chars,
-         max_workers, summary=False, allow_partial=False, url_col=None,
+         max_workers, retry_from=None, retry_statuses=None, summary=False, allow_partial=False, url_col=None,
          document_auth=None, document_origin=None, max_download_bytes=5_000_000, max_extracted_chars=100_000):
     if type(max_workers) is not int or max_workers < 1:
         raise ValueError("max_workers must be a positive integer.")
@@ -109,6 +149,40 @@ def _run(agent, df, *, prompts, prompt_names, text_col, document_id_col, group_c
     if not summary:
         if document_id_col is None or df[document_id_col].isna().any() or df[document_id_col].duplicated().any():
             raise ValueError("Documents require distinct nonmissing IDs.")
+    columns = output_keys + _FIELDS + ["reason"]
+    targets = None
+    if retry_from is None and retry_statuses is not None:
+        raise ValueError("retry_statuses requires retry_from.")
+    if retry_from is not None:
+        targets = _retry_targets(retry_from, groups, columns, pack, retry_statuses)
+        repaired = retry_from.copy()
+        if not targets:
+            return repaired
+        # Filter before fetching URLs. A group retry needs every applicable source in that group.
+        identity_cols = groups or [document_id_col]
+        identities = list(df[identity_cols].itertuples(index=False, name=None))
+        needed = [False] * len(df)
+        found = set()
+        membership = {key: Counter() for key in targets} if groups else {}
+        for template in pack:
+            applicable = (df[category_col].isin(template["categories"]) if template["categories"]
+                          else [True] * len(df))
+            for i, (identity, applies) in enumerate(zip(identities, applicable)):
+                key = (*identity, template["name"])
+                if applies and key in targets:
+                    needed[i] = True
+                    found.add(key)
+                    if groups:
+                        source = ({"prompt_name": df["prompt_name"].iloc[i], "sources": df["sources"].iloc[i]}
+                                  if summary else {"document_id": df[document_id_col].iloc[i]})
+                        membership[key][_source_identity(source)] += 1
+        if found != targets.keys():
+            raise ValueError("A retry task has no matching input. Supply the original cohort and categories.")
+        for key, actual in membership.items():
+            previous_sources = retry_from["sources"].iloc[targets[key]]
+            if actual != Counter(_source_identity(source) for source in previous_sources.values()):
+                raise ValueError("Retry evidence changed membership. Supply the complete original group.")
+        df = df.loc[needed]
     if url_col is not None:
         from ._url_documents import _prepare
 
@@ -132,6 +206,10 @@ def _run(agent, df, *, prompts, prompt_names, text_col, document_id_col, group_c
                     selected = batch[batch[category_col].isin(template["categories"])]
                 if selected.empty:
                     continue
+                if targets is not None:
+                    key = tuple(selected[k].iloc[0] for k in (groups or [document_id_col])) + (template["name"],)
+                    if key not in targets:
+                        continue
                 result = {k: selected[k].iloc[0] for k in groups}
                 for k in keep:
                     if k not in result:
@@ -151,8 +229,13 @@ def _run(agent, df, *, prompts, prompt_names, text_col, document_id_col, group_c
     results = []
     for result in completed:
         task_outcome(failed=result["status"] != "ok")
-        results.append(result)
-    return pd.DataFrame(results, columns=output_keys + _FIELDS + ["reason"])
+        if targets is None:
+            results.append(result)
+        else:
+            pos = targets[_retry_key(result, groups)]
+            for column in columns:
+                repaired.iat[pos, repaired.columns.get_loc(column)] = result[column]
+    return repaired if targets is not None else pd.DataFrame(results, columns=columns)
 
 
 def _parallel(agent, tasks, execute, workers):

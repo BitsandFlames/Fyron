@@ -10,7 +10,7 @@ Use this page for exact call signatures. Use the linked module guides for input 
 
 - [FHIR Reference](fhir.md): 80 top-level public APIs.
 - [DICOM And Imaging Reference](dicom-imaging.md): 29 top-level public APIs.
-- [BOA Reference](boa.md): 19 top-level public APIs.
+- [BOA Reference](boa.md): 21 top-level public APIs.
 - [Cohort And Analysis Reference](cohort-analysis.md): 74 top-level public APIs.
 - [Survival Reference](survival.md): 21 top-level public APIs.
 - [ML, Validation, And Explainability Reference](ml-validation.md): 97 top-level public APIs.
@@ -187,6 +187,8 @@ Use this page for exact call signatures. Use the linked module guides for input 
 - [`fyron.boa_extraction.features.extract_cohort_total_features`](boa.md#fyronboaextractionfeaturesextractcohorttotalfeatures)
 - [`fyron.boa_extraction.features.extract_total_segmentation_features`](boa.md#fyronboaextractionfeaturesextracttotalsegmentationfeatures)
 - [`fyron.boa_extraction.features.read_json_file`](boa.md#fyronboaextractionfeaturesreadjsonfile)
+- [`fyron.boa_extraction.organ_slices.extract_cohort_organ_slice_features`](boa.md#fyronboaextractionorganslicesextractcohortorganslicefeatures)
+- [`fyron.boa_extraction.organ_slices.extract_organ_slice_features`](boa.md#fyronboaextractionorganslicesextractorganslicefeatures)
 - [`fyron.boa_radiomics.features.discover_boa_radiomics_cases`](boa.md#fyronboaradiomicsfeaturesdiscoverboaradiomicscases)
 - [`fyron.boa_radiomics.features.extract_boa_radiomics_features`](boa.md#fyronboaradiomicsfeaturesextractboaradiomicsfeatures)
 - [`fyron.boa_radiomics.features.extract_case_radiomics_features`](boa.md#fyronboaradiomicsfeaturesextractcaseradiomicsfeatures)

@@ -51,3 +51,17 @@ Use `max_input_chars` with your endpoint’s token budget in mind. Characters an
 See [Reconcile a document cohort and retry a failed download](../../onboarding/reconciliation.md) for the five-patient offline walkthrough.
 
 For a nonempty answer table, each requested `source_prompt_names` entry must occur in its prompt-name column. Unknown names raise before model calls. Empty answer tables with the expected columns yield empty summaries. Incomplete and partial summaries retain reasons in the source mapping, including through nested summaries.
+
+## Retry unsuccessful summaries
+
+In the development checkout, first repair the underlying document answers. Then pass the updated evidence and the previous summary table to the same summary call:
+
+```python
+follow_up = agent.summarize_dataframe(
+    answers, prompts=pack, group_cols=["patient_id"],
+    source_prompt_names=["follow_up"], prompt_names=["timeline"],
+    order_by="date", context_cols=["date"], retry_from=follow_up,
+)
+```
+
+Retries match the full group key and summary prompt name. Supply all the group's evidence, including successful documents. A retry that still lacks evidence remains incomplete. A previously successful summary is preserved even if you have edited its inputs; start a fresh summary run to refresh those results. [Document retry options](prompts.md#retry-failed-document-questions)

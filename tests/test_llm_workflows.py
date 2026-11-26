@@ -198,3 +198,71 @@ def test_character_limit_and_converter_failures(tmp_path, monkeypatch):
     converter.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(10)\n")
     with pytest.raises(TextFailure, match="pdf_conversion_timeout"):
         extract_text(source, "application/pdf", limit=4, timeout=0.1)
+
+
+def test_retry_failed_pairs_only_and_preserve_review(monkeypatch):
+    agent = LLMAgent(provider="custom")
+    calls = []
+    def model(message):
+        calls.append(message)
+        if message.startswith("Extract each") and '"new"' in message:
+            raise RuntimeError()
+        return "first"
+    monkeypatch.setattr(agent, "prompt", model)
+    opts = dict(text_col="text", document_id_col="id", category_col="category",
+                prompts=PACK, prompt_names=["findings", "follow_up"])
+    docs = setup_data().replace({"rad": "radiology"})
+    prior = agent.run_prompts_on_dataframe(docs, **opts)
+    prior.index = [7] * len(prior)
+    prior["review"] = "keep"
+    calls.clear()
+    monkeypatch.setattr(agent, "prompt", lambda msg: calls.append(msg) or "fixed")
+    fixed = agent.run_prompts_on_dataframe(docs.iloc[::-1], retry_from=prior, **opts)
+    assert len(calls) == 1
+    assert list(fixed.answer) == ["first"] * 4 + ["fixed"]
+    assert fixed.reason.iloc[-1] is None and fixed.review.eq("keep").all()
+    assert fixed.index.equals(prior.index) and prior.status.iloc[-1] == "failed"
+    agent.run_prompts_on_dataframe(docs, retry_from=fixed, **opts)
+    assert len(calls) == 1
+
+
+def test_retry_summaries_uses_complete_group(monkeypatch):
+    agent = LLMAgent(provider="custom")
+    calls = []
+    monkeypatch.setattr(agent, "prompt", lambda msg: calls.append(msg) or "answer")
+    opts = dict(prompts=PACK, prompt_names=["timeline"])
+    docs = setup_data()
+    docs.loc[2, "text"] = ""
+    args = dict(text_col="text", document_id_col="id", keep_cols=["patient"], **opts)
+    answers = agent.run_prompts_on_dataframe(docs, **args)
+    prior = agent.summarize_dataframe(answers, group_cols=["patient"], **opts)
+    docs.loc[2, "text"] = "recovered"
+    fixed = agent.run_prompts_on_dataframe(docs, retry_from=answers, **args)
+    calls.clear()
+    with pytest.raises(ValueError, match="membership"):
+        agent.summarize_dataframe(fixed.iloc[1:], group_cols=["patient"], retry_from=prior, **opts)
+    assert not calls
+    repaired = agent.summarize_dataframe(fixed, group_cols=["patient"], retry_from=prior, **opts)
+    assert repaired.status.tolist() == ["ok", "ok"] and len(calls) == 1
+    assert len(json.loads(calls[0].split("\n\n", 1)[1])) == 2
+
+
+def test_retry_urls_downloads_only_failed_evidence(monkeypatch):
+    from fyron.documents import DocumentDownloader
+    from types import SimpleNamespace
+    attempts = []
+    def download(self, url, *, output_path):
+        attempts.append(url)
+        output_path.write_text("evidence")
+        failed = url.endswith("/b") and attempts.count(url) == 1
+        return SimpleNamespace(error="missing" if failed else None, status_code=404 if failed else 200,
+                               path=output_path, content_type="text/plain")
+    monkeypatch.setattr(DocumentDownloader, "download_url", download)
+    agent = LLMAgent(provider="custom")
+    monkeypatch.setattr(agent, "prompt", lambda _: "ok")
+    docs = pd.DataFrame({"url": ["https://example.org/a", "https://example.org/b"]})
+    opts = dict(url_col="url", prompts=PACK, prompt_names=["follow_up", "timeline"])
+    original = agent.run_prompts_on_dataframe(docs, **opts)
+    repaired = agent.run_prompts_on_dataframe(docs, retry_from=original, **opts)
+    assert attempts == [docs.url[0], docs.url[1], docs.url[1]]
+    assert repaired.status.tolist() == ["ok"] * 4

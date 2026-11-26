@@ -119,6 +119,7 @@ PAGES = [
     Page("LLM", "modules/llm.md", "modules/llm/index.html", "LLMs/Agents"),
     Page("Prompt templates and context", "modules/llm/prompts.md", "modules/llm/prompts/index.html", "LLMs/Agents", parent="modules/llm/index.html"),
     Page("Documents from URLs", "modules/llm/urls.md", "modules/llm/urls/index.html", "LLMs/Agents", parent="modules/llm/index.html"),
+    Page("Decision models (System 1)", "modules/llm/decisions.md", "modules/llm/decisions/index.html", "LLMs/Agents", parent="modules/llm/index.html"),
     Page("Grouped summaries", "modules/llm/summaries.md", "modules/llm/summaries/index.html", "LLMs/Agents", parent="modules/llm/index.html"),
     Page("Build your own agent harness", "modules/llm/harness.md", "modules/llm/harness/index.html", "LLMs/Agents"),
     Page("Skills", "agent-skill.md", "agent-skill/index.html", "LLMs/Agents"),
@@ -178,7 +179,15 @@ SECTION_NAV = {
         ("Connect read-only services", "switch-one-reader-to-a-connected-service"),
         ("Inspect a stopped run", "when-a-run-stops"),
     ),
+    "modules/llm/prompts/index.html": (
+        ("Write a prompt pack", "write-a-prompt-pack"),
+        ("Run selected questions", "run-selected-questions"),
+        ("Check the result", "check-the-result"),
+        ("Choose context columns", "what-context-reaches-the-model"),
+        ("Summarize the answers", "reuse-the-answers-in-a-summary"),
+    ),
     "modules/llm/index.html": (
+        ("Choose a workflow", "document-workflows"),
         ("Configure LLMAgent", "llmagent"),
         ("Prompts & chat", "prompt-chat"),
         ("DataFrame prompts", "promptdataframe"),
@@ -530,14 +539,17 @@ def grouped_nav(current: Page) -> str:
         parts.append("</div>")
         if children or sections:
             hidden = "" if expanded or flatten_sections else " hidden"
-            parts.append(f'<div class="bf-nav-children" id="{subnav_id}"{hidden}>')
-            parts.extend(page_links(child, pages, nested=True) for child in children)
+            inline_children = flatten_sections and bool(children)
+            if not inline_children:
+                parts.append(f'<div class="bf-nav-children" id="{subnav_id}"{hidden}>')
+            parts.extend(page_links(child, pages, nested=not inline_children) for child in children)
             for title, anchor in sections:
                 target = "" if page.output == current.output else url_to(current, page.output)
                 parts.append(
                     f'<a class="bf-nav-child bf-nav-section" href="{target}#{anchor}">{html.escape(title)}</a>'
                 )
-            parts.append("</div>")
+            if not inline_children:
+                parts.append("</div>")
         return "\n".join(parts)
 
     parts = []
@@ -550,7 +562,10 @@ def grouped_nav(current: Page) -> str:
                 f'<details class="bf-nav-group bf-nav-category"{expanded}>'
                 f'<summary>{html.escape(group)}</summary><div class="bf-nav-category__items">'
             )
-        parts.extend(page_links(page, pages, flatten_sections=len(pages) == 1) for page in pages if not page.parent)
+        for page in pages:
+            if not page.parent:
+                flatten = len(pages) == 1 or page.output == "modules/boa/index.html"
+                parts.append(page_links(page, pages, flatten_sections=flatten))
         parts.append("</section>" if group == "Start" else "</div></details>")
     return "\n".join(parts)
 

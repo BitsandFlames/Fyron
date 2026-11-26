@@ -4,10 +4,10 @@ A harness is the Python loop that gives a model a question, runs the tools it re
 
 ## Run the starter
 
-[Download the runnable starter and synthetic records](../../assets/research-agent-starter.zip). Extract the ZIP in an empty folder and open a terminal there. The commands also work from the root of the Fyron checkout. Use a Python 3.11 or 3.12 environment with Fyron installed. Install the Beta 6 wheel from the GitHub release or pin Beta 6 when available on your package index:
+[Download the runnable starter and synthetic records](../../assets/research-agent-starter.zip). Extract the ZIP in an empty folder and open a terminal there. The commands also work from the root of the Fyron checkout. Use a Python 3.11 or 3.12 environment with Fyron installed. Install the Beta 7 wheel from the GitHub release or pin Beta 7 when available on your package index:
 
 ```bash
-python -m pip install "fyron==0.3.20b6"
+python -m pip install "fyron==0.3.20b7"
 ```
 
 Run this first. The bundled documents and scripted model work offline:

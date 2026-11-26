@@ -249,3 +249,140 @@ def test_extract_experimental_aortic_calcification_total_fallback_and_batch(tmp_
     assert list(frame["download_id"]) == ["patient0004"]
     assert frame.loc[0, "aortic_calcification_total_aorta_mask_voxel_count"] == 2
     assert frame.loc[0, "aortic_calcification_total_aorta_calcium_voxel_count"] == 1
+
+
+def test_organ_visible_slices_pool_whole_planes_excluding_gaps(tmp_path):
+    from fyron.boa_extraction import extract_organ_slice_features
+
+    organs = np.zeros((4, 2, 4), dtype=np.uint8)
+    organs[[0, 2], 0, 0] = 5
+    tissues = np.full_like(organs, 1)
+    tissues[0] = [[0, 1, 1, 2], [3, 4, 5, 5]]
+    tissues[2] = [[0, 1, 1, 1], [1, 6, 7, 0]]
+    for name, array in (("total", organs), ("tissues", tissues)):
+        _write_nifti(tmp_path / f"{name}.nii.gz", array, spacing=(2, 3, 5))
+    row = extract_organ_slice_features(tmp_path, organ="liver", height_m=2)
+    assert row["slice_indices"] == [0, 2]
+    assert row["slice_count"] == 2
+    assert row["muscle_volume_ml"] == pytest.approx(0.18)
+    assert row["muscle_mean_area_cm2"] == pytest.approx(0.18)
+    assert row["smi_cm2_per_m2"] == pytest.approx(0.045)
+    assert row["sarcopenia_index_si"] == 6
+    assert row["myosteatosis_fat_index_mfi"] == pytest.approx(100 / 3)
+    assert row["visceral_fat_index_vfi"] == 1
+    with pytest.raises(ValueError, match="absent"):
+        extract_organ_slice_features(tmp_path, organ="spleen")
+
+
+def test_organ_slice_missing_and_misaligned_inputs(tmp_path):
+    from fyron.boa_extraction import extract_organ_slice_features
+
+    array = np.ones((2, 3, 4), dtype=np.uint8)
+    _write_nifti(tmp_path / "total.nii.gz", array)
+    with pytest.raises(FileNotFoundError):
+        extract_organ_slice_features(tmp_path, organ=1)
+    _write_nifti(tmp_path / "tissues.nii.gz", array, spacing=(1, 1, 3))
+    with pytest.raises(ValueError, match="physical grid"):
+        extract_organ_slice_features(tmp_path, organ=1)
+    _write_nifti(tmp_path / "tissues.nii.gz", array)
+    row = extract_organ_slice_features(tmp_path, organ=1)
+    for key in ("smi_cm2_per_m2", "myosteatosis_fat_index_mfi", "sarcopenia_index_si"):
+        assert np.isnan(row[key])
+
+
+def test_organ_slices_custom_atlas_label_and_filename(tmp_path):
+    from fyron.boa_extraction import extract_organ_slice_features
+
+    atlas = np.zeros((3, 2, 2), dtype=np.uint8)
+    atlas[0, 0, 0] = 5
+    atlas[2, 0, 0] = 42
+    _write_nifti(tmp_path / "custom_organs.nii.gz", atlas)
+    _write_nifti(tmp_path / "tissues.nii.gz", np.ones_like(atlas))
+
+    row = extract_organ_slice_features(tmp_path, organ=42, total_filename="custom_organs.nii.gz")
+    assert row["organ_label"] == 42
+    assert row["slice_indices"] == [2]
+
+
+def test_cohort_organ_slices_includes_incomplete_case_folders(tmp_path):
+    from fyron.boa_extraction import extract_cohort_organ_slice_features
+
+    mask = np.ones((2, 3, 4), dtype=np.uint8)
+    for name, label in (("a", 42), ("b", 42), ("c", 7)):
+        case = tmp_path / name
+        case.mkdir()
+        _write_nifti(case / "seg.nii.gz", mask * label)
+        _write_nifti(case / "tissues.nii.gz", mask)
+    (tmp_path / "d").mkdir()
+    opts = dict(organ=42, total_filename="seg.nii.gz", show_progress=False)
+    result = extract_cohort_organ_slice_features(
+        tmp_path, **opts, heights_m={"a": 2}, return_report=True,
+    )
+    data = result["data"].set_index("download_id")
+    assert list(data.index) == ["a", "b"]
+    assert data.loc["a", "smi_cm2_per_m2"] == pytest.approx(0.03)
+    assert np.isnan(data.loc["b", "smi_cm2_per_m2"])
+    statuses = result["report"]["rows"].set_index("download_id")["status"].to_dict()
+    assert statuses == dict(a="success", b="success", c="organ_absent", d="missing_inputs")
+    with pytest.raises(ValueError, match="absent"):
+        extract_cohort_organ_slice_features(tmp_path, **opts)
+
+
+def test_cohort_csv_keeps_failed_cases_and_stable_headers(tmp_path):
+    from fyron.boa_extraction import extract_cohort_organ_slice_features
+
+    root = tmp_path / "cohort"
+    root.mkdir()
+    csv = tmp_path / "report.csv"
+
+    def run():
+        return extract_cohort_organ_slice_features(root, results_csv=csv, show_progress=False)
+
+    run()
+    headers = pd.read_csv(csv).columns.tolist()
+    (root / "002").mkdir()
+    run()
+    failed = pd.read_csv(csv)
+    assert failed.columns.tolist() == headers
+    assert failed.loc[0, "status"] == "missing_inputs"
+    case = root / "001"
+    case.mkdir()
+    mask = np.ones((2, 3, 4), dtype=np.uint8)
+    _write_nifti(case / "total.nii.gz", mask * 5)
+    _write_nifti(case / "tissues.nii.gz", mask)
+    assert run()["download_id"].tolist() == ["001"]
+    table = pd.read_csv(csv, dtype={"download_id": str})
+    assert table["download_id"].tolist() == ["001", "002"]
+    assert table["status"].tolist() == ["success", "missing_inputs"]
+    assert table["organ_label"].tolist() == [5, 5]
+    assert table.loc[0, "slice_indices"] == "[0, 1]"
+    assert table.loc[0, "muscle_volume_ml"] == pytest.approx(0.048)
+    assert pd.isna(table.loc[1, "muscle_volume_ml"])
+    assert "case_path" not in table
+
+
+@pytest.mark.parametrize("selection,expected", [
+    ("indices", {"smi_cm2_per_m2", "sarcopenia_index_si", "myosteatosis_fat_index_mfi", "visceral_fat_index_vfi"}),
+    (["volumes", "sarcopenia_index_si"], {
+        "muscle_volume_ml", "bone_volume_ml", "sat_volume_ml", "vat_volume_ml", "imat_volume_ml",
+        "pat_volume_ml", "eat_volume_ml", "tat_volume_ml", "sarcopenia_index_si",
+    }),
+    (["muscle_volume_ml", "imat_mean_area_cm2"], {"muscle_volume_ml", "imat_mean_area_cm2"}),
+])
+def test_selected_features_match_in_case_cohort_and_csv(tmp_path, selection, expected):
+    from fyron.boa_extraction import extract_organ_slice_features, extract_cohort_organ_slice_features
+
+    case = tmp_path / "001"
+    case.mkdir()
+    mask = np.ones((2, 2, 2), dtype=np.uint8)
+    _write_nifti(case / "total.nii.gz", mask * 5)
+    _write_nifti(case / "tissues.nii.gz", mask)
+    row = extract_organ_slice_features(case, features=selection)
+    metadata = {"download_id", "organ", "organ_label", "slice_count", "slice_indices"}
+    assert set(row) == expected | metadata
+    csv = tmp_path / "features.csv"
+    df = extract_cohort_organ_slice_features(tmp_path, features=selection, results_csv=csv)
+    assert set(df.columns) == set(row)
+    assert set(pd.read_csv(csv).columns) == set(row) | {"status"}
+    with pytest.raises(ValueError, match="Unknown"):
+        extract_cohort_organ_slice_features(tmp_path, features=["unknown"], results_csv=csv)

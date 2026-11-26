@@ -3289,7 +3289,7 @@ Apply selected templates independently to documents or groups.
 **Import path:** `fyron.llm.agent.LLMAgent.run_prompts_on_dataframe`
 
 ```python
-LLMAgent.run_prompts_on_dataframe(self, df, *, text_col = None, url_col = None, document_id_col = None, prompts, prompt_names = None, document_auth = None, document_origin = None, max_download_bytes = 5000000, max_extracted_chars = 100000, category_col = None, group_cols = None, order_by = None, context_cols = None, keep_cols = None, max_input_chars = 100000, max_workers = 1)
+LLMAgent.run_prompts_on_dataframe(self, df, *, text_col = None, url_col = None, document_id_col = None, prompts, prompt_names = None, document_auth = None, document_origin = None, max_download_bytes = 5000000, max_extracted_chars = 100000, category_col = None, group_cols = None, order_by = None, context_cols = None, keep_cols = None, max_input_chars = 100000, max_workers = 1, retry_from = None, retry_statuses = None)
 ```
 
 #### Parameters
@@ -3313,6 +3313,8 @@ LLMAgent.run_prompts_on_dataframe(self, df, *, text_col = None, url_col = None, 
 | `keep_cols` | no |  | `None` | Metadata retained locally, as ordered lists for grouped results. |
 | `max_input_chars` | no |  | `100000` | Maximum characters per rendered request, including the instruction. |
 | `max_workers` | no |  | `1` | Maximum concurrent requests using independent HTTP sessions. One runs sequentially. |
+| `retry_from` | no |  | `None` | Prior result DataFrame to repair. Matching tasks replace their prior rows in order. |
+| `retry_statuses` | no |  | `None` | Optional list of unsuccessful statuses. Defaults to failed and incomplete. |
 
 #### Returns
 
@@ -3327,7 +3329,7 @@ Summarize selected prior answers and retain their source mappings.
 **Import path:** `fyron.llm.agent.LLMAgent.summarize_dataframe`
 
 ```python
-LLMAgent.summarize_dataframe(self, answers, *, group_cols, prompts, prompt_names = None, source_prompt_names = None, category_col = None, order_by = None, context_cols = None, allow_partial = False, max_input_chars = 100000, max_workers = 1)
+LLMAgent.summarize_dataframe(self, answers, *, group_cols, prompts, prompt_names = None, source_prompt_names = None, category_col = None, order_by = None, context_cols = None, allow_partial = False, max_input_chars = 100000, max_workers = 1, retry_from = None, retry_statuses = None)
 ```
 
 #### Parameters
@@ -3345,6 +3347,8 @@ LLMAgent.summarize_dataframe(self, answers, *, group_cols, prompts, prompt_names
 | `allow_partial` | no |  | `False` | Allow a marked partial summary from usable answers after input failures. |
 | `max_input_chars` | no |  | `100000` | Maximum characters per rendered request. |
 | `max_workers` | no |  | `1` | Maximum concurrent requests using independent HTTP sessions. One runs sequentially. |
+| `retry_from` | no |  | `None` | Prior result DataFrame to repair. Matching tasks replace their prior rows in order. |
+| `retry_statuses` | no |  | `None` | Optional list of unsuccessful statuses. Defaults to failed and incomplete. |
 
 #### Returns
 

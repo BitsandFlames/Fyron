@@ -172,6 +172,7 @@ class LLMAgent:
         document_auth=None, document_origin=None, max_download_bytes=5_000_000, max_extracted_chars=100_000,
         category_col=None, group_cols=None, order_by=None, context_cols=None,
         keep_cols=None, max_input_chars=100_000, max_workers=1,
+        retry_from=None, retry_statuses=None,
     ):
         """Apply selected templates independently to documents or groups.
 
@@ -207,6 +208,10 @@ class LLMAgent:
             Columns explicitly sent as context alongside each text.
         keep_cols:
             Metadata retained locally, as ordered lists for grouped results.
+        retry_from:
+            Prior result DataFrame to repair. Matching tasks replace their prior rows in order.
+        retry_statuses:
+            Optional list of unsuccessful statuses. Defaults to failed and incomplete.
         max_workers:
             Maximum concurrent requests using independent HTTP sessions. One runs sequentially.
         max_input_chars:
@@ -217,7 +222,7 @@ class LLMAgent:
         pandas.DataFrame
             One row per applicable prompt and document or group with answer, status and sources.
         """
-        return _run(self, df, text_col=text_col, document_id_col=document_id_col,
+        return _run(self, df, retry_from=retry_from, retry_statuses=retry_statuses, text_col=text_col, document_id_col=document_id_col,
                     max_download_bytes=max_download_bytes, max_extracted_chars=max_extracted_chars,
                     url_col=url_col, document_auth=document_auth, document_origin=document_origin,
                     prompts=prompts, prompt_names=prompt_names, category_col=category_col,
@@ -229,6 +234,7 @@ class LLMAgent:
         self, answers, *, group_cols, prompts, prompt_names=None, source_prompt_names=None,
         category_col=None, order_by=None, context_cols=None, allow_partial=False,
         max_input_chars=100_000, max_workers=1,
+        retry_from=None, retry_statuses=None,
     ):
         """Summarize selected prior answers and retain their source mappings.
 
@@ -252,6 +258,10 @@ class LLMAgent:
             Optional columns explicitly sent alongside answers.
         allow_partial:
             Allow a marked partial summary from usable answers after input failures.
+        retry_from:
+            Prior result DataFrame to repair. Matching tasks replace their prior rows in order.
+        retry_statuses:
+            Optional list of unsuccessful statuses. Defaults to failed and incomplete.
         max_workers:
             Maximum concurrent requests using independent HTTP sessions. One runs sequentially.
         max_input_chars:
@@ -271,7 +281,7 @@ class LLMAgent:
             if not answers.empty and unknown:
                 raise ValueError(f"Unknown source prompts: {unknown}. Available: {sorted(available)}.")
             answers = answers[answers["prompt_name"].isin(names)]
-        return _run(self, answers, text_col="answer", document_id_col=None, prompts=prompts,
+        return _run(self, answers, retry_from=retry_from, retry_statuses=retry_statuses, text_col="answer", document_id_col=None, prompts=prompts,
                     prompt_names=prompt_names, category_col=category_col, group_cols=group_cols,
                     order_by=order_by, context_cols=context_cols, keep_cols=None,
                     max_input_chars=max_input_chars, max_workers=max_workers, summary=True, allow_partial=allow_partial)

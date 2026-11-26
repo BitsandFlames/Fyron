@@ -474,3 +474,87 @@ clinical = clinical.merge(features, on="download_id", how="left", validate="one_
 ```
 
 After joining, use `fyron.cohort` to validate patient identifiers and build survival columns, or use `fyron.ml` for classification workflows.
+
+## Body composition on slices containing an organ
+
+Use `extract_organ_slice_features` to measure muscle and fat across the part of a scan where an organ is visible. For example, if the liver label occurs on slices 20–39 and 42, Fyron includes those 21 slices. Each slice contributes its full tissue segmentation, including muscle and fat outside the liver and any segmented extremities.
+
+```python
+from fyron.boa_extraction import extract_organ_slice_features
+
+row = extract_organ_slice_features("boa/case_001", organ="liver", height_m=1.72)
+print(row["slice_count"], row["slice_indices"])
+print(row["muscle_volume_ml"], row["smi_cm2_per_m2"])
+print(row["sarcopenia_index_si"], row["myosteatosis_fat_index_mfi"])
+```
+
+Supply aligned, integer-valued `total.nii.gz` and `tissues.nii.gz` masks with millimetre units. Select a BOA total organ name or pass the numeric label from your atlas. Use `total_filename` and `tissues_filename` for alternate filenames. Slice indices refer to the scan’s native Z axis, starting at zero. Use axial source images for an axial analysis. Inspect the masks first, since even one labelled organ voxel selects a slice.
+
+### Select one organ from a combined segmentation
+
+A standard BOA `total.nii.gz` stores multiple organs in one 3D NIfTI label map. Pass the file as it is. In the example above, `organ="liver"` selects voxels with label **5** using Fyron’s bundled BOA label table. Only slices containing that label contribute to the result. The separate `tissues.nii.gz` supplies the BCA tissue labels on those slices.
+
+For a custom multi-organ file, set `total_filename` to its path relative to the case folder and look up the organ’s integer in the atlas that produced it. For example, if your atlas assigns liver label **42** in `seg.nii.gz`:
+
+```python
+row = extract_organ_slice_features(
+    "boa/case_001",
+    organ=42,
+    total_filename="seg.nii.gz",
+)
+print(row["organ_label"], row["slice_indices"])
+```
+
+For a binary liver mask with foreground value 1, use `organ=1, total_filename="liver.nii.gz"`.
+
+If your input is a **DICOM SEG** (`.dcm`), first export the desired segment as a binary 3D NIfTI mask or export a multi-label 3D NIfTI. Verify the exported label value and alignment with `tissues.nii.gz` before extraction.
+
+### Measurements on the selected slices
+
+| Output | Calculation over the selected slices |
+| --- | --- |
+| `<tissue>_volume_ml` | Labelled voxel count × voxel volume in ml |
+| `<tissue>_mean_area_cm2` | Sum of labelled cross-sectional areas divided by the number of selected slices, including zero-area slices |
+| `smi_cm2_per_m2` | Mean muscle area divided by squared height in metres |
+| `sarcopenia_index_si` | Pooled muscle volume divided by bone volume |
+| `myosteatosis_fat_index_mfi` | 100 × IMAT volume divided by total adipose volume (SAT + VAT + IMAT + PAT + EAT) |
+| `visceral_fat_index_vfi` | Pooled VAT volume divided by SAT volume |
+
+These are descriptive research measurements. Their interpretation depends on scan coverage and the selected organ. Fyron applies no diagnostic thresholds. A zero denominator or omitted height produces a missing index. Missing masks, an absent organ, a grid mismatch, or entirely empty selected tissue data raise an error.
+
+### Measure a directory of cases
+
+Use `extract_cohort_organ_slice_features` when each immediate subfolder is one case, for example `boa/case_001/` and `boa/case_002/`. Each folder should contain its own aligned organ and BCA tissue masks. The folder name becomes the `download_id`.
+
+```python
+from fyron.boa_extraction import extract_cohort_organ_slice_features
+
+features = extract_cohort_organ_slice_features(
+    "boa",
+    organ="liver",
+    results_csv="liver_bca.csv",
+)
+```
+
+Open `liver_bca.csv` for one row per case folder, sorted by `download_id`. The CSV includes the selected organ and label, status, slice count and indices, body-composition indices, and tissue volumes and mean areas. A `success` row contains measurements. For `missing_inputs`, `organ_absent`, or `invalid_measurements`, the measurement cells are blank. A blank index on a successful row means that index was undefined, for example because height was unavailable.
+
+The returned `features` DataFrame contains successful measurements. For a separate in-memory audit, add `return_report=True`: `result["data"]` holds those measurements, `result["report"]["rows"]` lists case outcomes and paths, and `result["report"]["summary"]` counts cases by status. Case paths are omitted from the CSV.
+
+For a custom multi-organ atlas shared across cases, set `organ=42, total_filename="seg.nii.gz"` if 42 is the desired label. Supply patient heights by case folder name, for example `heights_m={"case_001": 1.72, "case_002": 1.65}`. Omitted heights leave normalized SMI missing. With neither CSV nor report requested, a case failure raises.
+
+### Choose which measurements to export
+
+Both organ-slice extractors accept `features`. Omit it for all measurements, use `features="volumes"` for tissue volumes in ml, `features="areas"` for mean cross-sectional areas in cm², or `features="indices"` for SMI, SI, MFI and VFI. These volumes describe the tissues on the selected slices. Organ volume itself is available through `extract_total_segmentation_features`.
+
+Combine groups with `features=["volumes", "indices"]` or request individual columns:
+
+```python
+features = extract_cohort_organ_slice_features(
+    "boa/cohort",
+    organ="liver",
+    features=["muscle_volume_ml", "sarcopenia_index_si", "myosteatosis_fat_index_mfi"],
+    results_csv="liver_selected.csv",
+)
+```
+
+The CSV keeps case, organ, slice and status columns for every selection.

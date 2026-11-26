@@ -15,6 +15,8 @@ For workflow context, see [BOA module guide](../modules/boa.md).
 - [`fyron.boa_extraction.features.extract_cohort_total_features`](#fyronboaextractionfeaturesextractcohorttotalfeatures)
 - [`fyron.boa_extraction.features.extract_total_segmentation_features`](#fyronboaextractionfeaturesextracttotalsegmentationfeatures)
 - [`fyron.boa_extraction.features.read_json_file`](#fyronboaextractionfeaturesreadjsonfile)
+- [`fyron.boa_extraction.organ_slices.extract_cohort_organ_slice_features`](#fyronboaextractionorganslicesextractcohortorganslicefeatures)
+- [`fyron.boa_extraction.organ_slices.extract_organ_slice_features`](#fyronboaextractionorganslicesextractorganslicefeatures)
 - [`fyron.boa_radiomics.features.discover_boa_radiomics_cases`](#fyronboaradiomicsfeaturesdiscoverboaradiomicscases)
 - [`fyron.boa_radiomics.features.extract_boa_radiomics_features`](#fyronboaradiomicsfeaturesextractboaradiomicsfeatures)
 - [`fyron.boa_radiomics.features.extract_case_radiomics_features`](#fyronboaradiomicsfeaturesextractcaseradiomicsfeatures)
@@ -278,6 +280,64 @@ read_json_file(file_path: str | Path) -> dict[str, Any] | list[Any]
 ### Returns
 
 `dict or list` - Parsed JSON content.
+
+**See also:** [BOA module guide](../modules/boa.md).
+
+## `fyron.boa_extraction.organ_slices.extract_cohort_organ_slice_features`
+
+Measure organ-selected slices in each immediate case subdirectory.
+
+**Import path:** `fyron.boa_extraction.organ_slices.extract_cohort_organ_slice_features`
+
+```python
+extract_cohort_organ_slice_features(cohort_folder: str | Path, *, organ: str | int = 'liver', features: str | Sequence[str] | None = None, total_filename: str = 'total.nii.gz', tissues_filename: str = 'tissues.nii.gz', heights_m: Mapping[str, float] | None = None, num_workers: int = 1, show_progress: bool = True, return_report: bool = False, results_csv: str | Path | None = None) -> pd.DataFrame | dict[str, Any]
+```
+
+### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `cohort_folder` | yes | `str  or  Path` |  | Directory whose immediate subdirectories each represent one case. |
+| `organ` | no | `str  or  int` | `'liver'` | BOA total name or positive integer label shared by the cases. |
+| `features` | no | `str  or  Sequence[str]  or  None` | `None` | Select volumes, areas, indices, or exact measurement names in any combination. Defaults to all measurements. Case and slice identifiers are always included. |
+| `total_filename` | no | `str` | `'total.nii.gz'` | Relative organ mask path within each case. |
+| `tissues_filename` | no | `str` | `'tissues.nii.gz'` | Relative BCA tissue mask path within each case. |
+| `heights_m` | no | `Mapping[str, float]  or  None` | `None` | Optional heights in metres keyed by case folder name for normalized SMI. |
+| `num_workers` | no | `int` | `1` | Number of worker processes. One processes cases sequentially. |
+| `show_progress` | no | `bool` | `True` | Display progress as cases finish. |
+| `return_report` | no | `bool` | `False` | Collect case failures in the report and continue processing other cases. |
+| `results_csv` | no | `str  or  Path  or  None` | `None` | Optional CSV destination. Write one row per case, recording failures and continuing through the cohort as in report mode. |
+
+### Returns
+
+`pd.DataFrame | dict[str, Any]`
+
+**See also:** [BOA module guide](../modules/boa.md).
+
+## `fyron.boa_extraction.organ_slices.extract_organ_slice_features`
+
+Measure whole-slice BCA tissues wherever the organ occurs on image axis Z.
+
+**Import path:** `fyron.boa_extraction.organ_slices.extract_organ_slice_features`
+
+```python
+extract_organ_slice_features(case_folder: str | Path, *, organ: str | int = 'liver', features: str | Sequence[str] | None = None, height_m: float | None = None, total_filename: str = 'total.nii.gz', tissues_filename: str = 'tissues.nii.gz') -> dict[str, Any]
+```
+
+### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `case_folder` | yes | `str  or  Path` |  | BOA output folder containing aligned total and BCA tissue label images. |
+| `organ` | no | `str  or  int` | `'liver'` | BOA total label name or explicit positive integer label for another atlas. |
+| `features` | no | `str  or  Sequence[str]  or  None` | `None` | Select volumes, areas, indices, or exact measurement names in any combination. Defaults to all measurements. Case and slice identifiers are always included. |
+| `height_m` | no | `float  or  None` | `None` | Optional positive height in metres for the mean skeletal muscle index. |
+| `total_filename` | no | `str` | `'total.nii.gz'` | Total organ segmentation filename relative to the case folder. |
+| `tissues_filename` | no | `str` | `'tissues.nii.gz'` | BCA tissue segmentation filename relative to the case folder. |
+
+### Returns
+
+`dict` - Case identifier, organ label, occupied zero-based Z indices, tissue volumes and mean areas, and pooled research indices. Undefined ratios are NaN. Missing organs, invalid masks and inconsistent grids raise.
 
 **See also:** [BOA module guide](../modules/boa.md).
 
