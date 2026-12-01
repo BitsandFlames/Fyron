@@ -149,7 +149,7 @@ def test_sql_failure_omits_query_and_exception(caplog):
     client.log_queries = True
     client._conn = Mock()
     with pytest.MonkeyPatch.context() as patcher:
-        patcher.setattr(pd, "read_sql_query", Mock(side_effect=RuntimeError(SECRET)))
+        patcher.setattr("fyron.fhir.sql._read_frame", Mock(side_effect=RuntimeError(SECRET)))
         with caplog.at_level(logging.DEBUG), pytest.raises(SQLQueryError) as caught:
             client.query_to_dataframe("SELECT '" + SECRET + "'")
     assert SECRET not in caplog.text

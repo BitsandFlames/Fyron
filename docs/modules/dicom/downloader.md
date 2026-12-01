@@ -1,6 +1,6 @@
 # DICOMDownloader
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). Selected-series folder naming requires Beta 8. The earlier full-study naming and reporting options require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). Selected-series folder naming requires Beta 8. The earlier full-study naming and reporting options require Beta 5 or newer.
 
 ## Find the right operation
 

@@ -77,10 +77,26 @@ response = agent.prompt("Quote the recommendation from this note: Repeat imaging
 | --- | --- | --- | --- |
 | `user_prompt` | yes | none | Prompt text. |
 | `image_path` | no | `None` | Optional image path for multimodal mode. |
+| `image_paths` | no | `None` | Ordered, nonempty sequence of local image paths. Use alone with `mode="image"` or `"auto"`. |
 | `file_path` | no | `None` | Optional file path for multimodal/file mode. |
 | `mode` | no | `"text"` | `"text"` or a provider-supported multimodal mode. |
 
 Returns the model response as a string.
+
+### Compare images in one request
+
+Use a vision-capable model that accepts several images with the `openai` or `anyllm` provider. Images follow the prompt in the order you supply, so you can refer to each one by position.
+
+```python
+answer = agent.prompt(
+    "Image 1 is the baseline. Image 2 is the follow-up. "
+    "Describe visible differences and flag anything you cannot compare.",
+    image_paths=["previews/baseline.png", "previews/followup.png"],
+    mode="image",
+)
+```
+
+This returns one answer for the pair. For an independent answer per image, use `prompt_dataframe(..., image_col="image_path", mode="image")` with one image per row. The custom provider accepts one local image per request through its existing `image_base64` field.
 
 ## `prompt_dataframe`
 
@@ -130,25 +146,6 @@ results = agent.prompt_documents(
 | `mode` | no | `"text"` | Text or multimodal mode. |
 
 Alias/lower-level method: `run_on_documents`.
-
-## `describe_python_file`
-
-Generates a methods-style markdown description of a Python file.
-
-```python
-md = agent.describe_python_file(
-    file_path="src/project/pipeline.py",
-    output_md="docs/methods_pipeline.md",
-)
-```
-
-| Parameter | Required | Default | Description |
-| --- | --- | --- | --- |
-| `file_path` | yes | none | Python file to describe. |
-| `output_md` | yes | none | Markdown file to write. |
-| `prompt` | no | `None` | Custom prompt. |
-
-Returns generated markdown text.
 
 ## `prompt_directory`
 

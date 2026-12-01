@@ -1,6 +1,6 @@
 # FHIR SQL
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
 
 ## Find the right operation
 
@@ -415,3 +415,42 @@ Combined exports also use verified records and preserve CSV identifier text,
 including leading zeros and literal `NA` values. If `continue_on_error=True`, a
 combined file can contain only the completed partitions; inspect the returned
 manifest for errors before using it as a complete extract.
+
+## Monitor a DataFrame query
+
+In the current source checkout, use `show_progress=True` for one progress bar across SQL batches. It shows how many batches have completed and the cumulative number of rows the database returned. Use `return_report=True` to inspect the status table independently of the extracted data. Leave `log_queries=False` (the default) for a quiet run.
+
+```python
+result = client.query_df_from(
+    df=cohort,
+    sql="SELECT patient_id, code FROM observations WHERE patient_id IN ({ids})",
+    column_map={"ids": "patient_id"},
+    chunk_size=500,
+    show_progress=True,
+    return_report=True,
+)
+print(result["report"]["rows"].to_string(index=False))
+observations = result["data"]
+```
+
+The table contains a one-based batch number, returned row count, elapsed seconds and status. A completed query may return zero rows. The summary distinguishes rows returned by SQL from rows retained after optional deduplication. Patient identifiers and result values stay out of the progress display and batch status table. The same options work with `query_from_dataframe` and `query_df_for_keys`, including parallel runs. Progress advances when a batch returns. A single long-running query supplies no intermediate row count.
+
+If a database batch fails, the call raises `SQLQueryError`. Its `batch_report` table records completed, failed and unconfirmed batches. Unconfirmed includes parallel work whose outcome the parent had not received. No partial extract is returned.
+
+### Progress for partitions, exports, and streams
+
+| Method | What `show_progress=True` measures | Status table |
+| --- | --- | --- |
+| `query_df_parallel` | Finished queries and cumulative returned rows | `return_report=True` adds per-query status and a summary before and after merging |
+| `query_df_partitioned` | Processed partitions, failed partitions and rows retained from successful partitions | `return_report=True` adds a per-partition table and summary. A failed partition contributes no data rows, even if it yielded chunks before failing |
+| `export_query_partitioned` | Processed CSV parts, newly written rows, verified skips and failed parts | The returned manifest already includes `status` and `row_count`. A verified skip retains its file row count and adds zero newly written rows. Optional file combination follows the part-writing phase |
+| `query_df_stream` | Rows delivered to the caller, updated once per chunk | The iterator yields DataFrames. Closing it early stops the counter at the rows delivered |
+
+For example, to write a large result incrementally:
+
+```python
+for chunk in client.query_df_stream(sql, params=params, chunksize=10_000, show_progress=True):
+    process_chunk(chunk)  # Your application handles each DataFrame here.
+```
+
+Single-query helpers (`query`, `query_df`, and `query_to_dataframe`) fetch the entire result in one call. Use `log_queries=True` for start, finish, timing and final row count, or iterate with `query_df_stream` to see rows arriving. Stream progress has no estimated total and may stay at zero while PostgreSQL executes the statement.

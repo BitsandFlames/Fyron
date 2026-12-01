@@ -1,6 +1,6 @@
 # FHIR REST
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
 
 ## Find the right operation
 

@@ -343,6 +343,46 @@ class Auth:
         )
 
     @classmethod
+    def client_credentials_from_env(
+        cls, prefix: str, *, client_auth_method: Optional[str] = None,
+        session: Optional[requests.Session] = None,
+    ) -> "Auth":
+        """Read a service registration from the environment and use client credentials.
+
+        Parameters
+        ----------
+        prefix:
+            Variable prefix, e.g. DOCUMENT. Read PREFIX_CLIENT_ID, PREFIX_CLIENT_SECRET,
+            PREFIX_TOKEN_URL or PREFIX_ISSUER, and optional PREFIX_SCOPE.
+            An explicit token URL takes precedence over discovery.
+        client_auth_method:
+            Token endpoint authentication method accepted by client_credentials.
+        session:
+            Optional session passed through to client_credentials.
+
+        Returns
+        -------
+        Auth
+            Shared, renewable service-account authentication.
+        """
+        if not isinstance(prefix, str) or not prefix.isascii() or not prefix.isidentifier():
+            raise ValueError("Supply a nonempty environment variable prefix.")
+        def required(suffix):
+            name = f"{prefix}_{suffix}"
+            value = os.getenv(name)
+            if not value or not value.strip():
+                raise ValueError(f"Missing environment variable {name}.")
+            return value
+
+        endpoint = os.getenv(f"{prefix}_TOKEN_URL")
+        issuer = None if endpoint else required("ISSUER")
+        return cls.client_credentials(
+            client_id=required("CLIENT_ID"), client_secret=required("CLIENT_SECRET"),
+            token_endpoint=endpoint, auth_url=issuer, scope=os.getenv(f"{prefix}_SCOPE", ""),
+            client_auth_method=client_auth_method, session=session,
+        )
+
+    @classmethod
     def token_env(
         cls,
         *,

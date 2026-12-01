@@ -4,7 +4,7 @@ This generated report lists public APIs whose generated reference entries are in
 
 Priority public-beta APIs with incomplete docstring coverage: **141**.
 
-Full generated backlog: **357** incomplete API entries.
+Full generated backlog: **355** incomplete API entries.
 
 ## How To Use This Report
 
@@ -597,8 +597,6 @@ Full generated backlog: **357** incomplete API entries.
 
 | API | Issues |
 | --- | --- |
-| `fyron.llm.agent.LLMAgent.chat` | missing parameter descriptions: user_prompt, image_path, file_path, mode |
-| `fyron.llm.agent.LLMAgent.prompt` | missing parameter descriptions: user_prompt, image_path, file_path, mode |
 | `fyron.llm.agent.LLMAgent.prompt_dataframe` | missing parameter descriptions: df, text_col, prompt, output_col, output_csv, format_func, image_col, file_col, mode |
 | `fyron.llm.agent.LLMAgent.prompt_df` | missing parameter descriptions: df, text_col, prompt, output_col, output_csv, format_func, image_col, file_col, mode |
 | `fyron.llm.agent.LLMAgent.prompt_directory` | missing parameter descriptions: input_dir, prompt, glob, mode |

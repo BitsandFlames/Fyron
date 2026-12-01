@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 import pandas as pd
+from tqdm.auto import tqdm
 try:
     import psycopg
 except Exception as exc:  # pragma: no cover
@@ -257,7 +258,7 @@ class FHIRSQLClient:
             Optional mapping to rename columns in the resulting DataFrame.
         """
         with _sql_operation("SQL DataFrame query", self.log_queries) as counts:
-            df = pd.read_sql_query(sql, self._conn, params=params)
+            df = _read_frame(self._conn, sql, params)
             if rename:
                 df = df.rename(columns=rename)
             counts["rows"] = len(df)
@@ -290,7 +291,9 @@ class FHIRSQLClient:
         deduplicate_by: Optional[Union[str, Sequence[str]]] = None,
         continue_on_error: bool = False,
         errors: str = "raise",
-    ) -> pd.DataFrame:
+        show_progress: bool = False,
+        return_report: bool = False,
+    ) -> Union[pd.DataFrame, Dict[str, Any]]:
         """Run a parameterized SQL query over time/grid partitions.
 
         Parameters
@@ -327,6 +330,10 @@ class FHIRSQLClient:
         errors
             ``raise`` to raise failed partitions or ``record`` to append error
             rows with partition metadata.
+        show_progress
+            Display partition outcomes and cumulative retained SQL rows.
+        return_report
+            Return data plus ordinal partition status and summary tables.
         """
         if errors not in {"raise", "record"}:
             raise ValueError("errors must be 'raise' or 'record'.")
@@ -341,41 +348,60 @@ class FHIRSQLClient:
         )
         frames: List[pd.DataFrame] = []
         error_rows: List[Dict[str, Any]] = []
-        for partition in partitions:
-            partition_frames: List[pd.DataFrame] = []
-            try:
-                for chunk in self.query_df_stream(
-                    sql,
-                    params=partition.params,
-                    rename=rename,
-                    chunksize=chunksize,
-                ):
-                    if include_partition_columns:
-                        if set(chunk.columns).intersection(partition.metadata):
-                            raise ValueError("Partition metadata conflicts with result columns.")
-                        chunk = chunk.copy()
-                        for key, value in partition.metadata.items():
-                            chunk[key] = value
-                    partition_frames.append(chunk)
-            except Exception as exc:
-                if not continue_on_error and errors == "raise":
-                    raise
-                row = dict(partition.metadata)
-                row["_fyron_partition_status"] = "error"
-                row["_fyron_partition_error"] = safe_error(exc)
-                error_rows.append(row)
-                task_outcome(failed=True)
-                if errors == "raise" and not continue_on_error:
-                    raise
-            else:
-                frames.extend(partition_frames)
-                task_outcome()
+        records = []
+        retained = failed = 0
+        with tqdm(total=len(partitions), desc="SQL partitions", unit="partition", disable=not show_progress) as bar:
+            def record(ordinal, started, status, count):
+                if return_report:
+                    records.append((ordinal, status, count, time.monotonic() - started))
+                bar.set_postfix(rows=retained, failed=failed, refresh=False)
+                bar.update(1)
+
+            for ordinal, partition in enumerate(partitions, 1):
+                started = time.monotonic()
+                partition_frames: List[pd.DataFrame] = []
+                try:
+                    for chunk in self.query_df_stream(
+                        sql,
+                        params=partition.params,
+                        rename=rename,
+                        chunksize=chunksize,
+                    ):
+                        if include_partition_columns:
+                            if set(chunk.columns).intersection(partition.metadata):
+                                raise ValueError("Partition metadata conflicts with result columns.")
+                            chunk = chunk.copy()
+                            for key, value in partition.metadata.items():
+                                chunk[key] = value
+                        partition_frames.append(chunk)
+                except Exception as exc:
+                    failed += 1
+                    record(ordinal, started, "failed", None)
+                    if not continue_on_error and errors == "raise":
+                        raise
+                    row = dict(partition.metadata)
+                    row["_fyron_partition_status"] = "error"
+                    row["_fyron_partition_error"] = safe_error(exc)
+                    error_rows.append(row)
+                    task_outcome(failed=True)
+                else:
+                    count = sum(map(len, partition_frames))
+                    retained += count
+                    record(ordinal, started, "completed", count)
+                    frames.extend(partition_frames)
+                    task_outcome()
         if error_rows and errors == "record":
             frames.append(pd.DataFrame(error_rows))
         result = _merge_frames(frames, merge="concat")
         if deduplicate_by and not result.empty:
             subset = [deduplicate_by] if isinstance(deduplicate_by, str) else list(deduplicate_by)
             result = result.drop_duplicates(subset=subset).reset_index(drop=True)
+        if return_report:
+            rows = pd.DataFrame(records, columns=["partition", "status", "returned_rows", "elapsed_s"])
+            summary = pd.DataFrame([{"completed_partitions": len(partitions) - failed,
+                                     "failed_partitions": failed, "returned_rows": retained,
+                                     "output_rows": len(result)}])
+            return {"data": result, "report": {"rows": rows, "summary": summary}}
         return result
 
     def query_df_stream(
@@ -384,23 +410,33 @@ class FHIRSQLClient:
         params: Optional[Dict[str, Any] | Sequence[Any]] = None,
         rename: Optional[Dict[str, str]] = None,
         chunksize: int = 10000,
+        *,
+        show_progress: bool = False,
     ) -> Iterator[pd.DataFrame]:
-        """Stream a large SQL query as DataFrame chunks."""
+        """Stream a SQL query as DataFrame chunks.
+
+        Parameters
+        ----------
+        show_progress:
+            Count delivered rows with an unknown total until the stream closes.
+        """
         _positive_integer(chunksize, "chunksize")
         with _sql_operation("Streaming SQL query", self.log_queries) as counts:
             counts.update(rows=0, chunks=0)
-            iterator = pd.read_sql_query(sql, self._conn, params=params, chunksize=chunksize)
-            try:
-                for chunk in iterator:
-                    if rename:
-                        chunk = chunk.rename(columns=rename)
-                    counts["rows"] += len(chunk)
-                    counts["chunks"] += 1
-                    yield chunk
-            finally:
-                close = getattr(iterator, "close", None)
-                if close is not None:
-                    close()
+            iterator = _cursor_frames(self._conn, sql, params, chunksize)
+            with tqdm(desc="SQL stream", unit="row", disable=not show_progress) as bar:
+                try:
+                    for chunk in iterator:
+                        if rename:
+                            chunk = chunk.rename(columns=rename)
+                        counts["rows"] += len(chunk)
+                        counts["chunks"] += 1
+                        bar.update(len(chunk))
+                        yield chunk
+                finally:
+                    close = getattr(iterator, "close", None)
+                    if close is not None:
+                        close()
 
     @batch_report("sql")
     def export_query_partitioned(
@@ -425,6 +461,7 @@ class FHIRSQLClient:
         rename: Optional[Dict[str, str]] = None,
         overwrite: bool = False,
         write_completion_record: bool = True,
+        show_progress: bool = False,
     ) -> pd.DataFrame:
         """Stream partitioned SQL query results to resumable CSV part files.
 
@@ -472,6 +509,8 @@ class FHIRSQLClient:
         write_completion_record
             Write fingerprint-bound completion JSON. False disables new verified
             skips; unverified existing outputs remain protected.
+        show_progress
+            Display processed parts, newly written rows, verified skips and failures.
         """
         out_dir = Path(output_dir).expanduser().resolve()
         parts_dir = out_dir / "_parts"
@@ -490,70 +529,82 @@ class FHIRSQLClient:
         if len({str(path).casefold() for path in planned}) != len(planned):
             raise ValueError("SQL partitions resolve to colliding output paths.")
         manifest_rows: List[Dict[str, Any]] = []
-        for partition in partitions:
-            context = _filename_context(partition)
-            relative = _format_partition_template(part_filename, context)
-            part_path = parts_dir / relative
-            if not part_path.resolve().is_relative_to(parts_dir.resolve()) or part_path.is_symlink():
-                raise ValueError("SQL output must remain inside its partition directory.")
-            completion_key = "sql:" + fingerprint(sql, partition.params, partition.metadata, output_columns, rename)
-            replace = overwrite or not skip_existing
-            part_path.parent.mkdir(parents=True, exist_ok=True)
-            row = dict(partition.metadata)
-            row.update(
-                {
-                    "output_path": part_path,
-                    "row_count": 0,
-                    "status": "ok",
-                    "message": "",
-                }
-            )
-            if skip_existing and not overwrite and verified_files(part_path.parent, completion_key) == [part_path]:
-                row["status"] = "skipped"
-                row["row_count"] = _csv_row_count(part_path)
+        written = skipped = failed = 0
+        with tqdm(total=len(partitions), desc="SQL export parts", unit="part", disable=not show_progress) as bar:
+            def update():
+                bar.set_postfix(written_rows=written, skipped=skipped, failed=failed, refresh=False)
+                bar.update(1)
+
+            for partition in partitions:
+                context = _filename_context(partition)
+                relative = _format_partition_template(part_filename, context)
+                part_path = parts_dir / relative
+                if not part_path.resolve().is_relative_to(parts_dir.resolve()) or part_path.is_symlink():
+                    raise ValueError("SQL output must remain inside its partition directory.")
+                completion_key = "sql:" + fingerprint(sql, partition.params, partition.metadata, output_columns, rename)
+                replace = overwrite or not skip_existing
+                part_path.parent.mkdir(parents=True, exist_ok=True)
+                row = dict(partition.metadata)
+                row.update(
+                    {
+                        "output_path": part_path,
+                        "row_count": 0,
+                        "status": "ok",
+                        "message": "",
+                    }
+                )
+                if skip_existing and not overwrite and verified_files(part_path.parent, completion_key) == [part_path]:
+                    row["status"] = "skipped"
+                    row["row_count"] = _csv_row_count(part_path)
+                    manifest_rows.append(row)
+                    skipped += 1
+                    update()
+                    task_outcome(skipped=True)
+                    continue
+                if part_path.exists() and not replace:
+                    raise FileExistsError("Existing SQL partition is unverified for this query; explicit overwrite required.")
+                staging = tempfile.TemporaryDirectory(prefix=".fyron-sql-", dir=part_path.parent)
+                tmp_path = Path(staging.name) / part_path.name
+                wrote_rows = False
+                total_rows = 0
+                try:
+                    for chunk in self.query_df_stream(
+                        sql,
+                        params=partition.params,
+                        rename=rename,
+                        chunksize=chunksize,
+                    ):
+                        if output_columns is not None:
+                            missing = [col for col in output_columns if col not in chunk.columns]
+                            if missing:
+                                raise ValueError(f"Missing output columns: {missing}")
+                            chunk = chunk[list(output_columns)]
+                        chunk.to_csv(tmp_path, mode="a", header=not wrote_rows, index=False)
+                        wrote_rows = True
+                        total_rows += len(chunk)
+                    if not wrote_rows:
+                        pd.DataFrame(columns=list(output_columns or [])).to_csv(tmp_path, index=False)
+                    publish_files(staging.name, part_path.parent, completion_key,
+                                  overwrite=replace, write_record=write_completion_record)
+                    row["row_count"] = total_rows
+                except Exception as exc:
+                    if tmp_path.exists():
+                        tmp_path.unlink()
+                    row["status"] = "error"
+                    row["message"] = safe_error(exc)
+                    manifest_rows.append(row)
+                    failed += 1
+                    update()
+                    task_outcome(failed=True)
+                    if not continue_on_error:
+                        raise
+                    continue
+                finally:
+                    staging.cleanup()
                 manifest_rows.append(row)
-                task_outcome(skipped=True)
-                continue
-            if part_path.exists() and not replace:
-                raise FileExistsError("Existing SQL partition is unverified for this query; explicit overwrite required.")
-            staging = tempfile.TemporaryDirectory(prefix=".fyron-sql-", dir=part_path.parent)
-            tmp_path = Path(staging.name) / part_path.name
-            wrote_rows = False
-            total_rows = 0
-            try:
-                for chunk in self.query_df_stream(
-                    sql,
-                    params=partition.params,
-                    rename=rename,
-                    chunksize=chunksize,
-                ):
-                    if output_columns is not None:
-                        missing = [col for col in output_columns if col not in chunk.columns]
-                        if missing:
-                            raise ValueError(f"Missing output columns: {missing}")
-                        chunk = chunk[list(output_columns)]
-                    chunk.to_csv(tmp_path, mode="a", header=not wrote_rows, index=False)
-                    wrote_rows = True
-                    total_rows += len(chunk)
-                if not wrote_rows:
-                    pd.DataFrame(columns=list(output_columns or [])).to_csv(tmp_path, index=False)
-                publish_files(staging.name, part_path.parent, completion_key,
-                              overwrite=replace, write_record=write_completion_record)
-                row["row_count"] = total_rows
-            except Exception as exc:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-                row["status"] = "error"
-                row["message"] = safe_error(exc)
-                manifest_rows.append(row)
-                task_outcome(failed=True)
-                if not continue_on_error:
-                    raise
-                continue
-            finally:
-                staging.cleanup()
-            manifest_rows.append(row)
-            task_outcome()
+                written += total_rows
+                update()
+                task_outcome()
 
         manifest = pd.DataFrame(manifest_rows)
         if combine_by:
@@ -577,7 +628,10 @@ class FHIRSQLClient:
         max_workers: Optional[int] = None,
         merge: str = "concat",
         unique_on: Optional[Sequence[str]] = None,
-    ) -> pd.DataFrame:
+        *,
+        show_progress: bool = False,
+        return_report: bool = False,
+    ) -> Union[pd.DataFrame, Dict[str, Any]]:
         """Run multiple SQL queries in parallel and merge results.
 
         Parameters
@@ -588,28 +642,18 @@ class FHIRSQLClient:
             Optional mapping to rename output columns.
         max_workers:
             Number of worker processes (defaults to CPU count).
+        show_progress:
+            Display completed SQL queries and cumulative returned row count.
+        return_report:
+            Return data, per-query status and aggregate counts.
         """
-        if not jobs:
-            return pd.DataFrame()
-        if self.log_queries:
-            event(logger, "sql", "activity", level=logging.DEBUG)
-        worker_args = [
-            (self.config, self.connect_timeout, sql, params, rename)
-            for sql, params in jobs
-        ]
-        try:
-            with mp.Pool(processes=max_workers) as pool:
-                frames = pool.map(_worker_query_df, worker_args)
-            for _ in frames:
-                task_outcome()
-        except Exception as exc:
-            failure = _sql_failure(exc, "Parallel SQL execution failed; no partial result returned")
-            event(logger, "sql", "failed", level=logging.ERROR,
-                  error_category=failure.error_category, sql_error=failure._fyron_sql_reason)
-            raise failure from None
-        if not frames:
-            return pd.DataFrame()
-        return _merge_frames(frames, merge=merge, unique_on=unique_on)
+        frames, rows = self._execute_batches(jobs, len(jobs), True, max_workers, rename, show_progress)
+        data = _merge_frames(frames, merge=merge, unique_on=unique_on)
+        if not return_report:
+            return data
+        summary = pd.DataFrame([{"completed_batches": len(frames), "returned_rows": sum(map(len, frames)),
+                                 "output_rows": len(data)}])
+        return {"data": data, "report": {"rows": rows, "summary": summary}}
 
     @batch_report("sql")
     def query_df_for_keys(
@@ -624,6 +668,7 @@ class FHIRSQLClient:
         parallel: bool = False,
         max_workers: Optional[int] = None,
         return_report: bool = False,
+        show_progress: bool = False,
     ) -> Union[pd.DataFrame, Dict[str, Any]]:
         """Query PostgreSQL with distinct single or composite cohort keys.
 
@@ -647,6 +692,8 @@ class FHIRSQLClient:
             Execute batches in separate worker connections when true.
         max_workers:
             Worker count; defaults to four for parallel execution.
+        show_progress:
+            Display completed SQL batches and cumulative returned row count.
         return_report:
             Return data plus batch rows, a summary, and unmatched keys.
 
@@ -699,26 +746,7 @@ class FHIRSQLClient:
                 groups.append(expression if len(keys) == 1 else f"({expression})")
             jobs.append((_safe_replace_placeholder(sql, "cohort_keys", ",".join(groups)), bound))
             counts.append(len(chunk))
-        completed = []
-        try:
-            if parallel and jobs:
-                args = [(self.config, self.connect_timeout, statement, bound, None) for statement, bound in jobs]
-                with mp.Pool(processes=max_workers or 4) as pool:
-                    for item in pool.imap(_timed_worker_query_df, args):
-                        completed.append(item)
-                        task_outcome()
-            else:
-                for statement, bound in jobs:
-                    started = time.monotonic()
-                    frame = self.query_df(statement, params=bound)
-                    completed.append((frame, time.monotonic() - started))
-                    task_outcome()
-        except Exception as exc:
-            failure = _sql_failure(exc, "Cohort SQL extraction failed; no partial result returned")
-            event(logger, "sql", "failed", level=logging.ERROR,
-                  error_category=failure.error_category, sql_error=failure._fyron_sql_reason)
-            raise failure from None
-        frames = [frame for frame, _ in completed]
+        frames, rows = self._execute_batches(jobs, len(jobs), parallel, max_workers or 4, None, show_progress)
         data = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
         unmatched = pd.DataFrame(columns=keys)
         matched_count = None
@@ -740,15 +768,11 @@ class FHIRSQLClient:
             matched_count = len(observed)
         if not return_report:
             return data
-        rows = pd.DataFrame([
-            {"batch": i + 1, "requested_keys": counts[i], "returned_rows": len(frame),
-             "elapsed_s": elapsed, "status": "completed"}
-            for i, (frame, elapsed) in enumerate(completed)
-        ], columns=["batch", "requested_keys", "returned_rows", "elapsed_s", "status"])
+        rows.insert(1, "requested_keys", counts)
         summary = pd.DataFrame([{
             "input_rows": len(df), "distinct_keys": len(distinct),
             "duplicate_keys_removed": len(df) - len(distinct),
-            "completed_batches": len(completed), "returned_rows": len(data),
+            "completed_batches": len(frames), "returned_rows": len(data),
             "coverage_available": output_keys is not None, "matched_keys": matched_count,
             "unmatched_keys": len(unmatched) if output_keys is not None else None,
         }])
@@ -768,7 +792,10 @@ class FHIRSQLClient:
         unique_on: Optional[Sequence[str]] = None,
         param_style: str = "positional",
         param_safety_factor: float = 0.9,
-    ) -> pd.DataFrame:
+        *,
+        show_progress: bool = False,
+        return_report: bool = False,
+    ) -> Union[pd.DataFrame, Dict[str, Any]]:
         """Run a query with parameters sourced from a DataFrame.
 
         The SQL must contain named placeholder blocks using `{name}` or `{{name}}` for each column_map key.
@@ -801,6 +828,10 @@ class FHIRSQLClient:
             "positional" (default) or "named".
         param_safety_factor:
             Fraction of param_limit used for chunk sizing (0.0-1.0).
+        show_progress:
+            Display completed SQL batches and cumulative returned row count.
+        return_report:
+            Return data plus batch outcomes and summary counts.
         """
         if not df.columns.is_unique:
             raise ValueError("Input DataFrame columns must be unique.")
@@ -831,42 +862,64 @@ class FHIRSQLClient:
         if capacity < 1:
             raise ValueError("Parameter budget cannot accommodate one input row.")
         chunk_size = min(chunk_size or capacity, capacity)
-        if df.empty:
-            return pd.DataFrame()
+        jobs = (_expand_sql_placeholders(sql, chunk, column_map, param_style)
+                for chunk in _iter_chunks(df, chunk_size))
+        total = (len(df) + chunk_size - 1) // chunk_size
+        frames, rows = self._execute_batches(jobs, total, parallel, max_workers, rename, show_progress)
+        data = _merge_frames(frames, merge=merge, unique_on=unique_on)
+        if not return_report:
+            return data
+        summary = pd.DataFrame([{"input_rows": len(df), "completed_batches": len(frames),
+                                 "returned_rows": sum(map(len, frames)), "output_rows": len(data)}])
+        return {"data": data, "report": {"rows": rows, "summary": summary}}
 
-        frames: List[pd.DataFrame] = []
-        if parallel:
-            jobs: List[Tuple[str, Union[Sequence[Any], Dict[str, Any]]]] = []
-            for chunk in _iter_chunks(df, chunk_size):
-                query_sql, params = _expand_sql_placeholders(
-                    sql=sql,
-                    df=chunk,
-                    column_map=column_map,
-                    param_style=param_style,
-                )
-                jobs.append((query_sql, params))
-            frames = [
-                self.query_df_parallel(
-                    jobs=jobs,
-                    rename=rename,
-                    max_workers=max_workers,
-                    merge=merge,
-                    unique_on=unique_on,
-                )
-            ]
-        else:
-            for chunk in _iter_chunks(df, chunk_size):
-                query_sql, params = _expand_sql_placeholders(
-                    sql=sql,
-                    df=chunk,
-                    column_map=column_map,
-                    param_style=param_style,
-                )
-                frame = self.query_to_dataframe(query_sql, params=params, rename=rename)
-                frames.append(frame)
-        if not frames:
-            return pd.DataFrame()
-        return _merge_frames(frames, merge=merge, unique_on=unique_on)
+    def _execute_batches(self, jobs, total, parallel, max_workers, rename, show_progress):
+        frames = [None] * total
+        columns = ["batch", "returned_rows", "elapsed_s", "status"]
+        records = [{"batch": i + 1, "returned_rows": None, "elapsed_s": None, "status": "unconfirmed"}
+                   for i in range(total)]
+
+        def sequential():
+            for i, (statement, params) in enumerate(jobs):
+                start = time.monotonic()
+                try:
+                    kwargs = {"rename": rename} if rename is not None else {}
+                    frame = self.query_df(statement, params=params, **kwargs)
+                except Exception as exc:
+                    yield i, None, time.monotonic() - start, exc
+                    return
+                yield i, frame, time.monotonic() - start, None
+
+        with tqdm(total=total, desc="SQL batches", unit="batch", disable=not show_progress) as bar:
+            def collect(outcomes):
+                count = 0
+                for i, frame, elapsed, error in outcomes:
+                    records[i].update(elapsed_s=elapsed, status="failed" if error else "completed")
+                    if error is not None:
+                        bar.set_postfix(status="failed", rows=count)
+                        raise error
+                    frames[i] = frame
+                    records[i]["returned_rows"] = len(frame)
+                    count += len(frame)
+                    bar.set_postfix(status="completed", rows=count, refresh=False)
+                    bar.update(1)
+                    task_outcome()
+
+            try:
+                if parallel and total:
+                    args = ((i, (self.config, self.connect_timeout, sql, params, rename))
+                            for i, (sql, params) in enumerate(jobs))
+                    with mp.Pool(processes=max_workers) as pool:
+                        collect(pool.imap_unordered(_timed_worker_query_df, args))
+                else:
+                    collect(sequential())
+            except Exception as exc:
+                failure = _sql_failure(exc, "Batch SQL extraction failed; no partial result returned")
+                failure.batch_report = pd.DataFrame(records, columns=columns)
+                event(logger, "sql", "failed", level=logging.ERROR,
+                      error_category=failure.error_category, sql_error=failure._fyron_sql_reason)
+                raise failure from None
+        return frames, pd.DataFrame(records, columns=columns)
 
     def query_df_from(
         self,
@@ -882,8 +935,19 @@ class FHIRSQLClient:
         unique_on: Optional[Sequence[str]] = None,
         param_style: str = "positional",
         param_safety_factor: float = 0.9,
-    ) -> pd.DataFrame:
-        """Short alias for query_from_dataframe."""
+        *,
+        show_progress: bool = False,
+        return_report: bool = False,
+    ) -> Union[pd.DataFrame, Dict[str, Any]]:
+        """Short alias for query_from_dataframe.
+
+        Parameters
+        ----------
+        show_progress:
+            Display completed SQL batches and cumulative returned row count.
+        return_report:
+            Return the data and structured batch status tables.
+        """
         return self.query_from_dataframe(
             df=df,
             sql=sql,
@@ -897,6 +961,7 @@ class FHIRSQLClient:
             unique_on=unique_on,
             param_style=param_style,
             param_safety_factor=param_safety_factor,
+            show_progress=show_progress, return_report=return_report,
         )
 
     def _connect(self) -> psycopg.Connection:
@@ -1218,10 +1283,44 @@ def _combine_partition_exports(
                           write_record=write_completion_record)
 
 
-def _timed_worker_query_df(args):
-    """Execute one owned worker query and record its elapsed time."""
+def _cursor_frames(conn, sql, params, chunksize):
+    """Convert positional PostgreSQL rows to frames and close the cursor on early exit."""
+    with conn.cursor() as cursor:
+        cursor.execute(sql, params)
+        if cursor.description is None:
+            raise SQLQueryError("A DataFrame query requires a result set.")
+        columns = [col.name for col in cursor.description]
+        first = True
+        while True:
+            rows = cursor.fetchall() if chunksize is None else cursor.fetchmany(chunksize)
+            if rows or first:
+                frame = pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
+                # Preserve read_sql_query's UTC normalization, including duplicate column labels.
+                for i, dtype in enumerate(frame.dtypes):
+                    if isinstance(dtype, pd.DatetimeTZDtype):
+                        frame.isetitem(i, frame.iloc[:, i].dt.tz_convert("UTC"))
+                yield frame
+            if not rows or chunksize is None:
+                break
+            first = False
+
+
+def _read_frame(conn, sql, params):
+    frames = _cursor_frames(conn, sql, params, None)
+    try:
+        return next(frames)
+    finally:
+        frames.close()
+
+
+def _timed_worker_query_df(item):
+    number, args = item
     started = time.monotonic()
-    return _worker_query_df(args), time.monotonic() - started
+    try:
+        frame = _worker_query_df(args)
+    except SQLQueryError as exc:
+        return number, None, time.monotonic() - started, exc
+    return number, frame, time.monotonic() - started, None
 
 
 def _worker_query_df(
@@ -1234,7 +1333,7 @@ def _worker_query_df(
     except Exception as exc:
         raise _sql_failure(exc, "Worker SQL connection") from None
     try:
-        df = pd.read_sql_query(sql, conn, params=params)
+        df = _read_frame(conn, sql, params)
         if rename:
             df = df.rename(columns=rename)
         return df

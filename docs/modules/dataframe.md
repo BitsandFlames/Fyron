@@ -1,5 +1,14 @@
 # Clinical DataFrame Operations
 
+## Choose a record selection or join
+
+| What do you have? | What do you need? | Use |
+| --- | --- | --- |
+| One table with an operation date and a candidate date on each row | One closest or farthest eligible row per operation | [`select_by_date_difference`](#select-a-scan-relative-to-an-operation) |
+| Separate operation and measurement tables | One matching measurement per operation, retaining unmatched operations | [`match_records_by_date`](#select-a-scan-relative-to-an-operation) |
+| Several eligible scans or labs per operation | The closest N, or every record inside a time window | [`rank_records_by_date`](#preoperative-and-postoperative-scans-with-an-eligibility-window) |
+| Feature and outcome tables with shared identifiers | Inspect key coverage and expected row counts, then merge with a declared relationship | [`audit_cohort_join`](cohort.md#audit-joins) and [`join_cohort_tables`](cohort.md#join-features-and-outcomes) |
+
 ## Explicit Date Handling
 
 `date_difference`, `add_date_difference`, `age_at_date`, and `add_time_window_flag`
@@ -276,3 +285,86 @@ cohort = fdf.add_time_window_flag(
 - [Cohort Tables](cohort.md) joins derived features with endpoints and validates cohort shape.
 - [Preprocessing QC](preprocessing.md) handles imputation, train/test encoding, and leakage checks after feature derivation.
 - [Machine Learning](ml.md) trains and evaluates models once a cohort table and feature matrix are ready.
+
+## Select a scan relative to an operation
+
+Use the helper that matches the shape of your data. Both helpers choose by **absolute elapsed time** and report a **signed** difference (scan minus operation). Specify `before` for preoperative scans, `after` for postoperative scans or `either` for both. An exact timestamp is eligible in all three modes. Use `select="farthest"` for the greatest distance.
+
+```python
+from fyron.dataframe import match_records_by_date, select_by_date_difference
+
+# Separate tables: retain every operation, including those with no eligible scan.
+pre = match_records_by_date(
+    operations, scans, by="patient_id", reference_col="operation_time",
+    date_col="scan_time", direction="before", naive_tz="Europe/Berlin", prefix="pre_",
+)
+# pre_scan_time, pre_series_uid, pre_date_difference (in days by default)
+
+# Already joined: choose one eligible scan per operation, in months.
+chosen = select_by_date_difference(
+    candidates, by=["patient_id", "operation_id"], reference_col="operation_time",
+    date_col="scan_time", direction="after", select="nearest", unit="months",
+)
+```
+
+Missing dates or keys never match. In the single-table example, groups without an eligible row drop out. In the two-table example, unmatched operations keep missing scan fields and the same scan may match multiple operations. By default, ties choose the first candidate in input order. Use `tie_break_by` to specify a reproducible preference. Invalid dates raise.
+
+Aware timestamps compare in UTC. By default, mixing naive and aware dates raises. If a naive timestamp represents a known local time, supply its timezone with `naive_tz`; ambiguous or nonexistent local times at daylight-saving transitions raise. Localize columns separately before matching if their naive times represent different zones. Dates without times represent midnight. Durations can be fractional: one week is 7 days, one month is 30.4375 days and one year is 365.25 days. The existing `date_difference` and `add_date_difference` helpers also accept `naive_tz`.
+
+### Preoperative and postoperative scans with an eligibility window
+
+For each operation below, select the closest **strictly earlier** scan within 30 days and the closest **strictly later** scan within 7 days. Both window limits are inclusive. When two scans are equally distant, this example’s protocol prefers more slices and then the smallest series ID. Keep slice counts numeric. Missing tie-break values sort last and remaining ties use input order.
+
+```python
+import pandas as pd
+from fyron.dataframe import match_records_by_date, rank_records_by_date
+
+operations = pd.DataFrame({"patient": ["A", "B"], "operation_id": [1, 2],
+                           "operation_time": ["2025-06-10 14:00", "2025-06-15 09:00"]})
+scans = pd.DataFrame({"patient": ["A", "A", "A"], "series": ["s1", "s2", "s3"],
+                      "scan_time": ["2025-06-09 14:00", "2025-06-09 14:00", "2025-06-11 14:00"],
+                      "slices": [100, 200, 150]})
+
+rules = dict(by="patient", reference_col="operation_time", date_col="scan_time",
+             unit="days", naive_tz="Europe/Berlin", allow_exact_matches=False,
+             tie_break_by={"slices": False, "series": True}, return_report=True)
+pre = match_records_by_date(operations, scans, direction="before", max_gap=30, prefix="pre_", **rules)
+post = match_records_by_date(pre["data"], scans, direction="after", max_gap=7, prefix="post_", **rules)
+paired = post["data"]  # A has s2 (-1 day) and s3 (+1 day); B stays unmatched.
+print(pre["report"]["rows"])
+```
+
+For the three closest earlier scans, use the long-format helper. Set `n=None` to get every eligible scan in the window. A cutoff tie is resolved using the same priority rules, so `n=3` yields at most three rows per operation.
+
+```python
+top = rank_records_by_date(operations, scans, direction="before", max_gap=30, n=3, **rules)
+all_pre = rank_records_by_date(operations, scans, direction="before", max_gap=30, n=None, **rules)
+print(top["data"][["operation_id", "matched_series", "matched_rank", "matched_date_difference"]])
+```
+
+Ranked data contains eligible pairs only and repeats the anchor index. Keep an operation ID to identify the anchor. With `return_report=True`, all three selection helpers return `data`, `report["rows"]` and `report["summary"]`. The report counts eligible candidates **before** top-N selection and candidates tied at the best distance **before** tie-breaking. It distinguishes absent records, missing keys or dates, direction exclusions and out-of-window records. `anchor_position` is zero-based input order; for single-table selection it identifies the first input row of each group.
+
+For prejoined data, pass the same window and tie options to `select_by_date_difference` and group by patient and operation ID. Existing calls keep unlimited distance, inclusive exact matches, first-input tie resolution and their original DataFrame return. Excluding exact matches distinguishes timestamps; date-only inputs cannot establish the order of two events on the same day.
+
+### Select among repeated lab results
+
+This example selects a final creatinine result collected in the seven days before each operation. For equally close collection times it prefers the higher numeric quality score, then the ascending result ID. The measured creatinine value plays no part in the ranking.
+
+```python
+labs = pd.DataFrame({
+    "patient": ["A", "A"], "test": ["creatinine", "creatinine"],
+    "status": ["final", "final"], "collected": ["2025-06-09 08:00"] * 2,
+    "quality_score": [1, 2], "result_id": ["L01", "L02"],
+    "creatinine_mg_dl": [0.9, 1.0],
+})
+eligible = labs.loc[labs["test"].eq("creatinine") & labs["status"].eq("final")]
+baseline = match_records_by_date(
+    operations, eligible, by="patient", reference_col="operation_time",
+    date_col="collected", direction="before", allow_exact_matches=False,
+    max_gap=7, unit="days", naive_tz="Europe/Berlin", prefix="lab_",
+    tie_break_by={"quality_score": False, "result_id": True}, return_report=True,
+)
+assert baseline["data"].iloc[0]["lab_result_id"] == "L02"
+```
+
+This selection uses specimen collection time. If your study requires a result to have been available at the operation, also check its release timestamp against that particular operation before ranking candidates.

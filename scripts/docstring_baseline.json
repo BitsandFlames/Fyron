@@ -214,8 +214,6 @@
   "fyron.imaging.segmentation.segmentation_metric_table": "missing parameter descriptions: mask_true, mask_pred, labels, spacing, surface_tolerance",
   "fyron.imaging.segmentation.surface_dice": "missing parameter descriptions: mask_true, mask_pred, label, tolerance, spacing",
   "fyron.imaging.segmentation.volume_difference": "missing parameter descriptions: mask_true, mask_pred, label, spacing",
-  "fyron.llm.agent.LLMAgent.chat": "missing parameter descriptions: user_prompt, image_path, file_path, mode",
-  "fyron.llm.agent.LLMAgent.prompt": "missing parameter descriptions: user_prompt, image_path, file_path, mode",
   "fyron.llm.agent.LLMAgent.prompt_dataframe": "missing parameter descriptions: df, text_col, prompt, output_col, output_csv, format_func, image_col, file_col, mode",
   "fyron.llm.agent.LLMAgent.prompt_df": "missing parameter descriptions: df, text_col, prompt, output_col, output_csv, format_func, image_col, file_col, mode",
   "fyron.llm.agent.LLMAgent.prompt_directory": "missing parameter descriptions: input_dir, prompt, glob, mode",

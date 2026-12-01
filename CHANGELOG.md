@@ -1,13 +1,14 @@
 # Changelog
 
-## 0.3.20b8
+## 0.3.20b9
 
-November 26, 2026 · CC BY-NC 4.0 · Python 3.11+
+December 1, 2026 · CC BY-NC 4.0 · Python 3.11+
 
-- Use `study_folder_name_col` with `download_full_study=False` to name the output folder for each selected series. The selected series can be saved as DICOM or converted to NIfTI with a reference DICOM.
-- Keep `append_study_hash=True` for repeated accession numbers. The suffix uses both the study and series UIDs. Set it to `False` for exact labels that uniquely identify each series.
-- The results CSV records the destination. Exact labels that collide in the input are rejected before retrieval.
+- Send ordered local images in one `LLMAgent.prompt()` or `chat()` request with `image_paths` and a compatible vision model. The custom provider supports one image per request.
+- Match records before or after an event with an elapsed-time limit, explicit tie-breaking, ranked candidates and match reports.
+- Organize document downloads into folders from DataFrame columns with `folder_cols`. Configure renewable service-account authentication by prefix with `Auth.client_credentials_from_env()`.
+- Track SQL extraction progress and inspect batch outcomes. PostgreSQL reads use database cursors directly.
 
 ## Upgrade note
 
-Beta 7 and earlier ignored `study_folder_name_col` in selected-series mode. If you previously supplied it, Beta 8 writes to the newly named destination on your next run. Omit the option to keep using your existing hash-only series folders.
+Code using `LLMAgent.describe_python_file()` must be updated before upgrading. Single-image prompts continue to accept `image_path`.

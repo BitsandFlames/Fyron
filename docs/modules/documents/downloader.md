@@ -1,6 +1,6 @@
 # DocumentDownloader
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). Reporting, timeout, validation and naming additions described here require Beta 5 or newer.
 
 ## Find the right operation
 
@@ -699,3 +699,32 @@ disable bars. All displayed diagnostics are controlled; remote text is excluded.
 See [Reconcile a document cohort and retry a failed download](../../onboarding/reconciliation.md) for the five-patient offline walkthrough.
 
 Set `DocumentDownloader(max_download_bytes=5_000_000)` to cap each document at five million decoded bytes. An oversized uncompressed Content-Length is rejected before streaming. The downloader also checks each decoded chunk before writing it. A failed transfer leaves the existing destination in place. Inspect `result.reason` for `download_too_large`, `unsupported_media_type` or `download_failed`.
+
+## Save documents by patient or document type
+
+In the current source checkout, one DataFrame call can create a folder for each patient and write a single results CSV. Read the table as strings to keep leading zeros. The URL column selects the source, the folder column groups documents, and the title column sets the filename.
+
+```python
+import pandas as pd
+from fyron import DocumentDownloader
+
+df = pd.read_csv("documents.csv", dtype="string")
+with DocumentDownloader(auth=auth, output_dir="downloads") as downloader:
+    results = downloader.download_from_dataframe(
+        df,
+        url_col="document_url",
+        folder_cols="patient_id",
+        id_col="document_title",
+        results_csv="download_results.csv",
+    )
+```
+
+For a PDF titled `Discharge` belonging to patient `001`, the destination is `downloads/001/Discharge.pdf`. Set `folder_cols=["patient_id", "document_type"]` to add another folder level. Grouping places files directly in each group folder without requiring `flat_output=True`. Omit `id_col` to use URL hashes. Folder values and IDs follow Fyron's portable filename rules: use letters, digits, dots, underscores and hyphens. Use a filename-safe title column for free-text titles with spaces. Titles may repeat across folders and must be unique within each folder (case-insensitive).
+
+The return table and CSV include the grouping columns, source URL, actual path and outcome for each input row. Keep these reports with protected research data. Existing authentication, download limits and verified restart settings apply to the whole batch.
+
+```bash
+fyron document-download --csv documents.csv --url-col document_url \
+  --folder-col patient_id --folder-col document_type --id-col document_title \
+  --output-dir downloads --results-csv download_results.csv
+```

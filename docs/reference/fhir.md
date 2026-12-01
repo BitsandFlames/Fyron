@@ -8,6 +8,7 @@ For workflow context, see [FHIR module guide](../modules/fhir.md).
 
 - [`fyron.fhir.auth.Auth`](#fyronfhirauthauth)
 - [`fyron.fhir.auth.Auth.client_credentials`](#fyronfhirauthauthclientcredentials)
+- [`fyron.fhir.auth.Auth.client_credentials_from_env`](#fyronfhirauthauthclientcredentialsfromenv)
 - [`fyron.fhir.auth.Auth.token_env`](#fyronfhirauthauthtokenenv)
 - [`fyron.fhir.auth.Auth.close`](#fyronfhirauthauthclose)
 - [`fyron.fhir.auth.TokenAuth`](#fyronfhirauthtokenauth)
@@ -188,6 +189,30 @@ Auth.client_credentials(cls, *, client_id: str, client_secret: str, auth_url: Op
 | `scope` | no | `str` | `''` | See signature. |
 | `client_auth_method` | no | `Optional[str]` | `None` | See signature. |
 | `session` | no | `Optional[requests.Session]` | `None` | See signature. |
+
+#### Returns
+
+`'Auth'`
+
+**See also:** [FHIR module guide](../modules/fhir.md).
+
+#### `fyron.fhir.auth.Auth.client_credentials_from_env`
+
+Read a service registration from the environment and use client credentials.
+
+**Import path:** `fyron.fhir.auth.Auth.client_credentials_from_env`
+
+```python
+Auth.client_credentials_from_env(cls, prefix: str, *, client_auth_method: Optional[str] = None, session: Optional[requests.Session] = None) -> 'Auth'
+```
+
+#### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `prefix` | yes | `str` |  | Variable prefix, e.g. DOCUMENT. Read PREFIX_CLIENT_ID, PREFIX_CLIENT_SECRET, PREFIX_TOKEN_URL or PREFIX_ISSUER, and optional PREFIX_SCOPE. An explicit token URL takes precedence over discovery. |
+| `client_auth_method` | no | `Optional[str]` | `None` | Token endpoint authentication method accepted by client_credentials. |
+| `session` | no | `Optional[requests.Session]` | `None` | Optional session passed through to client_credentials. |
 
 #### Returns
 
@@ -2576,7 +2601,7 @@ Run a parameterized SQL query over time/grid partitions.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_df_partitioned`
 
 ```python
-FHIRSQLClient.query_df_partitioned(self, sql: str, *, start: Union[str, pd.Timestamp], end: Union[str, pd.Timestamp], params: Optional[Dict[str, Any]] = None, frequency: str = 'YS', window_days: Optional[int] = None, param_grid: Optional[Mapping[str, Sequence[Any]]] = None, derived_params: Optional[Mapping[str, Callable[[Dict[str, Any]], Any]]] = None, chunksize: int = 10000, rename: Optional[Dict[str, str]] = None, include_partition_columns: bool = True, deduplicate_by: Optional[Union[str, Sequence[str]]] = None, continue_on_error: bool = False, errors: str = 'raise') -> pd.DataFrame
+FHIRSQLClient.query_df_partitioned(self, sql: str, *, start: Union[str, pd.Timestamp], end: Union[str, pd.Timestamp], params: Optional[Dict[str, Any]] = None, frequency: str = 'YS', window_days: Optional[int] = None, param_grid: Optional[Mapping[str, Sequence[Any]]] = None, derived_params: Optional[Mapping[str, Callable[[Dict[str, Any]], Any]]] = None, chunksize: int = 10000, rename: Optional[Dict[str, str]] = None, include_partition_columns: bool = True, deduplicate_by: Optional[Union[str, Sequence[str]]] = None, continue_on_error: bool = False, errors: str = 'raise', show_progress: bool = False, return_report: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
 ```
 
 #### Parameters
@@ -2597,21 +2622,23 @@ FHIRSQLClient.query_df_partitioned(self, sql: str, *, start: Union[str, pd.Times
 | `deduplicate_by` | no | `Optional[Union[str, Sequence[str]]]` | `None` | Optional column or columns used to drop duplicate rows. |
 | `continue_on_error` | no | `bool` | `False` | Whether failed partitions should be skipped or recorded instead of stopping immediately. |
 | `errors` | no | `str` | `'raise'` | ``raise`` to raise failed partitions or ``record`` to append error rows with partition metadata. |
+| `show_progress` | no | `bool` | `False` | Display partition outcomes and cumulative retained SQL rows. |
+| `return_report` | no | `bool` | `False` | Return data plus ordinal partition status and summary tables. |
 
 #### Returns
 
-`pd.DataFrame`
+`Union[pd.DataFrame, Dict[str, Any]]`
 
 **See also:** [FHIR module guide](../modules/fhir.md).
 
 #### `fyron.fhir.sql.FHIRSQLClient.query_df_stream`
 
-Stream a large SQL query as DataFrame chunks.
+Stream a SQL query as DataFrame chunks.
 
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_df_stream`
 
 ```python
-FHIRSQLClient.query_df_stream(self, sql: str, params: Optional[Dict[str, Any] | Sequence[Any]] = None, rename: Optional[Dict[str, str]] = None, chunksize: int = 10000) -> Iterator[pd.DataFrame]
+FHIRSQLClient.query_df_stream(self, sql: str, params: Optional[Dict[str, Any] | Sequence[Any]] = None, rename: Optional[Dict[str, str]] = None, chunksize: int = 10000, *, show_progress: bool = False) -> Iterator[pd.DataFrame]
 ```
 
 #### Parameters
@@ -2622,6 +2649,7 @@ FHIRSQLClient.query_df_stream(self, sql: str, params: Optional[Dict[str, Any] | 
 | `params` | no | `Optional[Dict[str, Any]  or  Sequence[Any]]` | `None` | See signature. |
 | `rename` | no | `Optional[Dict[str, str]]` | `None` | See signature. |
 | `chunksize` | no | `int` | `10000` | See signature. |
+| `show_progress` | no | `bool` | `False` | Count delivered rows with an unknown total until the stream closes. |
 
 #### Returns
 
@@ -2636,7 +2664,7 @@ Stream partitioned SQL query results to resumable CSV part files.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.export_query_partitioned`
 
 ```python
-FHIRSQLClient.export_query_partitioned(self, sql: str, output_dir: Union[str, Path], *, start: Union[str, pd.Timestamp], end: Union[str, pd.Timestamp], params: Optional[Dict[str, Any]] = None, frequency: str = 'YS', window_days: Optional[int] = None, param_grid: Optional[Mapping[str, Sequence[Any]]] = None, derived_params: Optional[Mapping[str, Callable[[Dict[str, Any]], Any]]] = None, output_columns: Optional[Sequence[str]] = None, part_filename: str = '{date}.csv', combine_by: Optional[str] = None, combined_filename: str = 'combined_{value}.csv', chunksize: int = 10000, skip_existing: bool = True, continue_on_error: bool = False, rename: Optional[Dict[str, str]] = None, overwrite: bool = False, write_completion_record: bool = True) -> pd.DataFrame
+FHIRSQLClient.export_query_partitioned(self, sql: str, output_dir: Union[str, Path], *, start: Union[str, pd.Timestamp], end: Union[str, pd.Timestamp], params: Optional[Dict[str, Any]] = None, frequency: str = 'YS', window_days: Optional[int] = None, param_grid: Optional[Mapping[str, Sequence[Any]]] = None, derived_params: Optional[Mapping[str, Callable[[Dict[str, Any]], Any]]] = None, output_columns: Optional[Sequence[str]] = None, part_filename: str = '{date}.csv', combine_by: Optional[str] = None, combined_filename: str = 'combined_{value}.csv', chunksize: int = 10000, skip_existing: bool = True, continue_on_error: bool = False, rename: Optional[Dict[str, str]] = None, overwrite: bool = False, write_completion_record: bool = True, show_progress: bool = False) -> pd.DataFrame
 ```
 
 #### Parameters
@@ -2662,6 +2690,7 @@ FHIRSQLClient.export_query_partitioned(self, sql: str, output_dir: Union[str, Pa
 | `rename` | no | `Optional[Dict[str, str]]` | `None` | Optional output column rename mapping. |
 | `overwrite` | no | `bool` | `False` | Intentionally replace existing partitions, including unverified files. skip_existing=False also explicitly allows replacement for compatibility. |
 | `write_completion_record` | no | `bool` | `True` | Write fingerprint-bound completion JSON. False disables new verified skips; unverified existing outputs remain protected. |
+| `show_progress` | no | `bool` | `False` | Display processed parts, newly written rows, verified skips and failures. |
 
 #### Returns
 
@@ -2676,7 +2705,7 @@ Run multiple SQL queries in parallel and merge results.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_df_parallel`
 
 ```python
-FHIRSQLClient.query_df_parallel(self, jobs: Sequence[Tuple[str, Optional[Dict[str, Any] | Sequence[Any]]]], rename: Optional[Dict[str, str]] = None, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None) -> pd.DataFrame
+FHIRSQLClient.query_df_parallel(self, jobs: Sequence[Tuple[str, Optional[Dict[str, Any] | Sequence[Any]]]], rename: Optional[Dict[str, str]] = None, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None, *, show_progress: bool = False, return_report: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
 ```
 
 #### Parameters
@@ -2688,10 +2717,12 @@ FHIRSQLClient.query_df_parallel(self, jobs: Sequence[Tuple[str, Optional[Dict[st
 | `max_workers` | no | `Optional[int]` | `None` | Number of worker processes (defaults to CPU count). |
 | `merge` | no | `str` | `'concat'` | See signature. |
 | `unique_on` | no | `Optional[Sequence[str]]` | `None` | See signature. |
+| `show_progress` | no | `bool` | `False` | Display completed SQL queries and cumulative returned row count. |
+| `return_report` | no | `bool` | `False` | Return data, per-query status and aggregate counts. |
 
 #### Returns
 
-`pd.DataFrame`
+`Union[pd.DataFrame, Dict[str, Any]]`
 
 **See also:** [FHIR module guide](../modules/fhir.md).
 
@@ -2702,7 +2733,7 @@ Query PostgreSQL with distinct single or composite cohort keys.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_df_for_keys`
 
 ```python
-FHIRSQLClient.query_df_for_keys(self, df: pd.DataFrame, sql: str, *, key_columns: Sequence[str], params: Optional[Mapping[str, Any]] = None, result_key_columns: Optional[Sequence[str]] = None, chunk_size: int = 1000, parallel: bool = False, max_workers: Optional[int] = None, return_report: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
+FHIRSQLClient.query_df_for_keys(self, df: pd.DataFrame, sql: str, *, key_columns: Sequence[str], params: Optional[Mapping[str, Any]] = None, result_key_columns: Optional[Sequence[str]] = None, chunk_size: int = 1000, parallel: bool = False, max_workers: Optional[int] = None, return_report: bool = False, show_progress: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
 ```
 
 #### Parameters
@@ -2718,6 +2749,7 @@ FHIRSQLClient.query_df_for_keys(self, df: pd.DataFrame, sql: str, *, key_columns
 | `parallel` | no | `bool` | `False` | Execute batches in separate worker connections when true. |
 | `max_workers` | no | `Optional[int]` | `None` | Worker count; defaults to four for parallel execution. |
 | `return_report` | no | `bool` | `False` | Return data plus batch rows, a summary, and unmatched keys. |
+| `show_progress` | no | `bool` | `False` | Display completed SQL batches and cumulative returned row count. |
 
 #### Returns
 
@@ -2732,7 +2764,7 @@ Run a query with parameters sourced from a DataFrame.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_from_dataframe`
 
 ```python
-FHIRSQLClient.query_from_dataframe(self, df: pd.DataFrame, sql: str, column_map: Dict[str, str], rename: Optional[Dict[str, str]] = None, param_limit: int = 50000, chunk_size: Optional[int] = None, parallel: bool = False, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None, param_style: str = 'positional', param_safety_factor: float = 0.9) -> pd.DataFrame
+FHIRSQLClient.query_from_dataframe(self, df: pd.DataFrame, sql: str, column_map: Dict[str, str], rename: Optional[Dict[str, str]] = None, param_limit: int = 50000, chunk_size: Optional[int] = None, parallel: bool = False, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None, param_style: str = 'positional', param_safety_factor: float = 0.9, *, show_progress: bool = False, return_report: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
 ```
 
 #### Parameters
@@ -2751,10 +2783,12 @@ FHIRSQLClient.query_from_dataframe(self, df: pd.DataFrame, sql: str, column_map:
 | `unique_on` | no | `Optional[Sequence[str]]` | `None` | Columns to use for duplicate dropping when merge="drop_duplicates". |
 | `param_style` | no | `str` | `'positional'` | "positional" (default) or "named". |
 | `param_safety_factor` | no | `float` | `0.9` | Fraction of param_limit used for chunk sizing (0.0-1.0). |
+| `show_progress` | no | `bool` | `False` | Display completed SQL batches and cumulative returned row count. |
+| `return_report` | no | `bool` | `False` | Return data plus batch outcomes and summary counts. |
 
 #### Returns
 
-`pd.DataFrame`
+`Union[pd.DataFrame, Dict[str, Any]]`
 
 **See also:** [FHIR module guide](../modules/fhir.md).
 
@@ -2765,7 +2799,7 @@ Short alias for query_from_dataframe.
 **Import path:** `fyron.fhir.sql.FHIRSQLClient.query_df_from`
 
 ```python
-FHIRSQLClient.query_df_from(self, df: pd.DataFrame, sql: str, column_map: Dict[str, str], rename: Optional[Dict[str, str]] = None, param_limit: int = 50000, chunk_size: Optional[int] = None, parallel: bool = False, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None, param_style: str = 'positional', param_safety_factor: float = 0.9) -> pd.DataFrame
+FHIRSQLClient.query_df_from(self, df: pd.DataFrame, sql: str, column_map: Dict[str, str], rename: Optional[Dict[str, str]] = None, param_limit: int = 50000, chunk_size: Optional[int] = None, parallel: bool = False, max_workers: Optional[int] = None, merge: str = 'concat', unique_on: Optional[Sequence[str]] = None, param_style: str = 'positional', param_safety_factor: float = 0.9, *, show_progress: bool = False, return_report: bool = False) -> Union[pd.DataFrame, Dict[str, Any]]
 ```
 
 #### Parameters
@@ -2784,10 +2818,12 @@ FHIRSQLClient.query_df_from(self, df: pd.DataFrame, sql: str, column_map: Dict[s
 | `unique_on` | no | `Optional[Sequence[str]]` | `None` | See signature. |
 | `param_style` | no | `str` | `'positional'` | See signature. |
 | `param_safety_factor` | no | `float` | `0.9` | See signature. |
+| `show_progress` | no | `bool` | `False` | Display completed SQL batches and cumulative returned row count. |
+| `return_report` | no | `bool` | `False` | Return the data and structured batch status tables. |
 
 #### Returns
 
-`pd.DataFrame`
+`Union[pd.DataFrame, Dict[str, Any]]`
 
 **See also:** [FHIR module guide](../modules/fhir.md).
 

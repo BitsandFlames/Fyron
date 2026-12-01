@@ -166,3 +166,39 @@ def test_custom_document_ids_without_json(tmp_path, flat):
         pd.DataFrame({'document_url': [URL], 'ACC_NR': ['00123']}), id_col='ACC_NR')
     assert again.error.notna().all() and not again.skipped.any()
     assert expected.read_bytes() == PDF
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_nested_document_groups_and_results(tmp_path, workers):
+    loader, adapter = client(tmp_path, max_workers=workers)
+    df = pd.DataFrame({"patient": ["001", "001", "002"], "kind": ["lab", "note", "lab"],
+                       "title": ["summary"] * 3, "link": [URL, URL+"?b", URL+"?c"]}, index=[4, 4, 7])
+    options = dict(url_col="link", id_col="title", folder_cols=["patient", "kind"])
+    report = tmp_path / "results.csv"
+    result = loader.download_from_dataframe(df, **options, results_csv=report)
+    assert result.error.isna().all()
+    assert pd.read_csv(report, dtype=str).patient.tolist() == df.patient.tolist()
+    for item in result.itertuples():
+        assert Path(item.path) == tmp_path / item.patient / item.kind / "summary.pdf"
+        assert Path(item.path).read_bytes() == PDF
+    assert loader.download_from_df(df, **options).skipped.all()
+    assert len(adapter.calls) == 3
+
+
+@pytest.mark.parametrize("patients", [["001", "001"], ["case", "CASE"], ["001", "../outside"]])
+def test_invalid_group_layout_rejected_before_requests(tmp_path, patients):
+    loader, adapter = client(tmp_path)
+    df = pd.DataFrame({"patient": patients, "title": ["A", "a"], "document_url": [URL, URL+"?b"]})
+    with pytest.raises(ValueError):
+        loader.download_from_dataframe(df, folder_cols="patient", id_col="title")
+    assert not adapter.calls
+
+
+def test_grouped_cli(tmp_path, monkeypatch):
+    fake_cli(monkeypatch, DocumentAdapter())
+    source = tmp_path / "input.csv"
+    source.write_text("link,patient,kind,title\n" + URL + ",001,lab,Note\n")
+    assert main(["document-download", "--csv", str(source), "--url-col", "link",
+                 "--folder-col", "patient", "--folder-col", "kind", "--id-col", "title",
+                 "--output-dir", str(tmp_path)]) == 0
+    assert (tmp_path / "001/lab/Note.pdf").read_bytes() == PDF

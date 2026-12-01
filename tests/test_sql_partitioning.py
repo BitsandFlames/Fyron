@@ -153,3 +153,35 @@ def test_export_query_partitioned_records_errors(tmp_path: Path) -> None:
 def test_fhir_sql_client_partitioned_methods_are_available() -> None:
     assert hasattr(FHIRSQLClient, "query_df_partitioned")
     assert hasattr(FHIRSQLClient, "export_query_partitioned")
+
+
+def test_partition_progress_excludes_failed_partial_rows(capsys):
+    def stream(sql, params, **kwargs):
+        yield pd.DataFrame({"value": [0, 0]})
+        if params["med"] == "private-value":
+            raise SQLQueryError("failed")
+
+    result = _client_with_stream(stream).query_df_partitioned(
+        "synthetic", start="2020-01-01", end="2020-01-02",
+        param_grid={"med": ["ok", "private-value"]}, include_partition_columns=False,
+        deduplicate_by="value", continue_on_error=True, return_report=True, show_progress=True,
+    )
+    rows = result["report"]["rows"]
+    assert rows.status.tolist() == ["completed", "failed"]
+    assert rows.returned_rows.iloc[0] == 2 and pd.isna(rows.returned_rows.iloc[1])
+    assert result["report"]["summary"].iloc[0].to_dict() == {
+        "completed_partitions": 1, "failed_partitions": 1, "returned_rows": 2, "output_rows": 1,
+    }
+    display = capsys.readouterr().err
+    assert "rows=2" in display and "failed=1" in display and "private-value" not in display
+
+
+def test_export_progress_distinguishes_verified_skips(tmp_path, capsys):
+    client = _client_with_stream(lambda *args, **kwargs: iter([pd.DataFrame({"value": [1, 2]})]))
+    opts = dict(start="2020-01-01", end="2020-01-02", show_progress=True)
+    client.export_query_partitioned("synthetic", tmp_path, **opts)
+    assert "written_rows=2" in capsys.readouterr().err
+    manifest = client.export_query_partitioned("synthetic", tmp_path, **opts)
+    display = capsys.readouterr().err
+    assert manifest.status.tolist() == ["skipped"]
+    assert "written_rows=0" in display and "skipped=1" in display

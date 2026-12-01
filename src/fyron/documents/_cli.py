@@ -14,7 +14,7 @@ from ..console import console_message
 from ..fhir.auth import Auth
 from ..fhir._device_auth import _url as _oauth_url
 from .._client_io import atomic_csv
-from .client import DocumentDownloader, _normalize_content_types, _resolve_document_url, _validate_document_id, _document_ids
+from .client import DocumentDownloader, _normalize_content_types, _resolve_document_url, _validate_document_id, _document_layout
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ def _add_parser(sub):
     source.add_argument("--url", help="One document URL")
     source.add_argument("--csv", help="CSV containing document URLs")
     parser.add_argument("--url-col", default="document_url")
+    parser.add_argument("--folder-col", action="append", help="CSV grouping column; repeat for nested folders")
     identifiers = parser.add_mutually_exclusive_group()
     identifiers.add_argument("--document-id", help="Exact document ID for --url")
     identifiers.add_argument("--id-col", help="Document ID column for --csv")
@@ -63,6 +64,9 @@ def _validate(args):
         raise ValueError("--timeout must be positive and finite; --workers must be positive.")
     if (args.csv and args.document_id is not None) or (args.url and args.id_col is not None):
         raise ValueError("--document-id requires --url; --id-col requires --csv.")
+    if args.folder_col and not args.csv:
+        raise ValueError("--folder-col requires --csv.")
+    frame = None
     if args.csv and args.output:
         raise ValueError("--output requires --url; use --output-dir for CSV downloads.")
     if args.output and (Path(args.output).is_dir() or not Path(args.output).name):
@@ -77,13 +81,14 @@ def _validate(args):
         frame = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
         if args.url_col not in frame.columns:
             raise ValueError("The input CSV is missing the configured URL column.")
-        ids = _document_ids(frame, args.id_col)
+        _document_layout(frame, args.folder_col, args.id_col, args.output_dir or "documents_out")
         urls = frame[args.url_col].tolist()
         if not urls:
             raise ValueError("The input CSV must contain at least one document URL.")
     else:
         urls = [args.url]
-        ids = [None if args.document_id is None else _validate_document_id(args.document_id)]
+        if args.document_id is not None:
+            _validate_document_id(args.document_id)
     urls = [_resolve_document_url(url, args.base_url) for url in urls]
 
     auth_options = (args.auth_url, args.client_id, args.scope, args.client_secret_env,
@@ -92,7 +97,7 @@ def _validate(args):
     if args.auth_type == "none":
         if any(value is not None and value is not False for value in auth_options):
             raise ValueError("Authentication options require an explicit --auth-type.")
-        return urls, ids, None
+        return urls, frame, None
     if not args.client_id or not args.client_id.strip():
         raise ValueError("OIDC authentication requires --client-id.")
     if args.auth_type == "device_code":
@@ -115,12 +120,12 @@ def _validate(args):
         raise ValueError("The selected client-secret environment variable is empty or unset.")
     if args.auth_type == "client_credentials" and not secret:
         raise ValueError("Service accounts require --client-secret-env.")
-    return urls, ids, secret
+    return urls, frame, secret
 
 
 def _run(args):
     try:
-        urls, ids, secret = _validate(args)
+        urls, frame, secret = _validate(args)
     except Exception as exc:
         # Do not echo parser, filesystem, or malformed-URL exception text.
         error_event(logger, "documents", exc)
@@ -162,12 +167,12 @@ def _run(args):
                 flat_output=args.flat_output, expected_content_types=args.content_types,
             ))
             if args.url:
-                result = downloader.download_url(urls[0], output_path=args.output, document_id=ids[0])
+                result = downloader.download_url(urls[0], output_path=args.output, document_id=args.document_id)
                 results = pd.DataFrame([result.__dict__])
             else:
-                frame = pd.DataFrame({"document_url": urls, "document_id": ids})
+                frame[args.url_col] = urls
                 results = downloader.download_from_df(
-                    frame, id_col="document_id" if args.id_col is not None else None,
+                    frame, url_col=args.url_col, id_col=args.id_col, folder_cols=args.folder_col,
                     show_progress=not (args.no_progress or args.quiet or args.json_log),
                 )
             if args.results_csv:

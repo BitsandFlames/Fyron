@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import pathlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -130,15 +131,46 @@ class LLMAgent:
         user_prompt: str,
         *,
         image_path: Optional[str] = None,
+        image_paths: Sequence[str | pathlib.Path] | None = None,
         file_path: Optional[str] = None,
         mode: str = "text",
     ) -> str:
-        """Send a single prompt and return the model response."""
+        """Send a single prompt and return the model response.
+
+        Parameters
+        ----------
+        user_prompt:
+            Text instruction sent to the model.
+        image_path:
+            Single image for a multimodal prompt.
+        image_paths:
+            Ordered local image paths sent together in image or auto mode.
+            Supply separately from image_path and file_path.
+        file_path:
+            Optional file for a provider-supported file request.
+        mode:
+            Request mode, such as text, image, pdf or auto.
+        """
+        paths = ()
+        if image_paths is not None:
+            if mode not in {"auto", "image"}:
+                raise ValueError("image_paths requires image or auto mode.")
+            if image_path is not None or file_path is not None:
+                raise ValueError("Supply image_paths separately from image_path and file_path.")
+            if isinstance(image_paths, (str, bytes, bytearray)) or not isinstance(image_paths, Sequence) or not image_paths:
+                raise ValueError("image_paths requires a nonempty ordered sequence of local paths.")
+            if self.config.provider == "custom" and len(image_paths) > 1:
+                raise ValueError("The custom provider supports only one image per request.")
+            for path in image_paths:
+                if not isinstance(path, (str, pathlib.Path)) or not str(path) or "://" in str(path):
+                    raise ValueError("Each image_paths entry must be a local file path.")
+            paths = tuple(str(path) for path in image_paths)
         if mode == "text":
             return self._request(user_prompt)
         return self._request_multimodal(
             user_prompt=user_prompt,
             image_path=image_path,
+            image_paths=paths,
             file_path=file_path,
             mode=mode,
         )
@@ -148,13 +180,30 @@ class LLMAgent:
         user_prompt: str,
         *,
         image_path: Optional[str] = None,
+        image_paths: Sequence[str | pathlib.Path] | None = None,
         file_path: Optional[str] = None,
         mode: str = "text",
     ) -> str:
-        """Alias for prompt (kept for convenience)."""
+        """Alias for prompt (kept for convenience).
+
+        Parameters
+        ----------
+        user_prompt:
+            Text instruction sent to the model.
+        image_path:
+            Single image for a multimodal prompt.
+        image_paths:
+            Ordered local image paths sent together in image or auto mode.
+            Supply separately from image_path and file_path.
+        file_path:
+            Optional file for a provider-supported file request.
+        mode:
+            Request mode, such as text, image, pdf or auto.
+        """
         return self.prompt(
             user_prompt=user_prompt,
             image_path=image_path,
+            image_paths=image_paths,
             file_path=file_path,
             mode=mode,
         )
@@ -531,42 +580,6 @@ class LLMAgent:
             mode=mode,
         )
 
-    def describe_python_file(
-        self,
-        file_path: str | pathlib.Path,
-        output_md: str | pathlib.Path,
-        prompt: Optional[str] = None,
-    ) -> str:
-        """Generate a scientific-methods style description of a Python file.
-
-        Parameters
-        ----------
-        file_path:
-            Path to the Python file to analyze.
-        output_md:
-            Path to write the markdown summary.
-        prompt:
-            Optional prompt override.
-        """
-        path = pathlib.Path(file_path)
-        if not path.exists():
-            raise FileNotFoundError(f"File not found: {path}")
-        if path.suffix.lower() != ".py":
-            raise ValueError("describe_python_file expects a .py file.")
-        text = path.read_text(errors="ignore")
-        default_prompt = (
-            "You are writing a Methods section for a scientific paper. "
-            "Explain what this Python module does, its inputs/outputs, "
-            "key processing steps, and any assumptions. Use concise, "
-            "formal scientific language and bullet points where helpful."
-        )
-        user_prompt = f"{prompt or default_prompt}\n\n```python\n{text}\n```"
-        output = self._request(user_prompt)
-        out_path = pathlib.Path(output_md)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(output)
-        return output
-
     @batch_report("llm")
     def run_on_directory(
         self,
@@ -660,15 +673,17 @@ class LLMAgent:
         image_path: Optional[str],
         file_path: Optional[str],
         mode: str,
+        image_paths: Sequence[str] = (),
     ) -> str:
         """Route a multimodal request to the configured provider."""
+        paths = image_paths or ((image_path,) if image_path else ())
         try:
             if self.config.provider == "openai":
-                return self._request_openai_multimodal(user_prompt, image_path, file_path, mode)
+                return self._request_openai_multimodal(user_prompt, paths, file_path, mode)
             if self.config.provider == "anyllm":
-                return self._request_anyllm_image(user_prompt, image_path, mode)
+                return self._request_anyllm_image(user_prompt, paths, mode)
             if self.config.provider == "custom":
-                return self._request_custom_multimodal(user_prompt, image_path, file_path, mode)
+                return self._request_custom_multimodal(user_prompt, paths[0] if paths else None, file_path, mode)
             raise ValueError(f"Unknown provider: {self.config.provider}")
         except Exception as exc:
             error_event(logger, "llm", exc)
@@ -720,7 +735,7 @@ class LLMAgent:
     def _request_openai_multimodal(
         self,
         user_prompt: str,
-        image_path: Optional[str],
+        image_paths: Sequence[str],
         file_path: Optional[str],
         mode: str,
     ) -> str:
@@ -728,9 +743,9 @@ class LLMAgent:
         url = self.config.base_url.rstrip("/") + "/v1/responses"
         content: List[Dict[str, Any]] = [{"type": "input_text", "text": user_prompt}]
 
-        if mode in {"image", "auto"} and image_path:
-            image_data = _load_image_data_url(image_path)
-            content.append({"type": "input_image", "image_url": image_data})
+        if mode in {"image", "auto"}:
+            for path in image_paths:
+                content.append({"type": "input_image", "image_url": _load_image_data_url(path)})
         if mode in {"pdf", "auto"} and file_path:
             filename, file_data = _load_file_base64(file_path)
             content.append({"type": "input_file", "filename": filename, "file_data": file_data})
@@ -746,23 +761,22 @@ class LLMAgent:
     def _request_anyllm_image(
         self,
         user_prompt: str,
-        image_path: Optional[str],
+        image_paths: Sequence[str],
         mode: str,
     ) -> str:
         """Send an image prompt to an OpenAI-compatible Chat Completions endpoint."""
-        if mode not in {"image", "auto"} or not image_path:
+        if mode not in {"image", "auto"} or not image_paths:
             raise ValueError("anyllm provider supports image mode only.")
         url = self.config.base_url.rstrip("/") + "/v1/chat/completions"
-        image_data = _load_image_data_url(image_path)
+        content = [{"type": "text", "text": user_prompt}]
+        for path in image_paths:
+            content.append({"type": "image_url", "image_url": {"url": _load_image_data_url(path)}})
         payload = {
             "model": self.config.model,
             "messages": [
                 {
                     "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_prompt},
-                        {"type": "image_url", "image_url": {"url": image_data}},
-                    ],
+                    "content": content,
                 }
             ],
         }

@@ -29,7 +29,7 @@ def align_dates(*values):
     return result
 
 
-def parse_dates(*values, errors="coerce"):
+def parse_dates(*values, errors="coerce", naive_tz=None):
     """Return aligned timestamps and distinguish absent from malformed values."""
     if errors not in {"coerce", "raise"}:
         raise ValueError("errors must be 'coerce' or 'raise'.")
@@ -49,6 +49,8 @@ def parse_dates(*values, errors="coerce"):
             if malformed and errors == "raise":
                 raise ValueError("Date input contains invalid dates.") from None
             if not pd.isna(timestamp):
+                if naive_tz is not None and timestamp.tzinfo is None:
+                    timestamp = timestamp.tz_localize(naive_tz, ambiguous="raise", nonexistent="raise")
                 awareness.add(timestamp.tzinfo is not None)
             timestamps.append(timestamp)
             bad.append(malformed)
@@ -56,13 +58,13 @@ def parse_dates(*values, errors="coerce"):
         invalid.append(pd.Series(bad, index=source.index, dtype=bool))
     if len(awareness) > 1:
         raise ValueError("Cannot mix timezone-naive and timezone-aware dates.")
-    aware = True in awareness
+    aware = True in awareness or naive_tz is not None
     result = [pd.Series(pd.to_datetime(items, utc=aware), index=source.index)
               for items, source in zip(parsed, inputs)]
     return result, invalid
 
 
-def date_difference(start, end, *, unit="days", errors="coerce"):
+def date_difference(start, end, *, unit="days", errors="coerce", naive_tz=None):
     factor = time_unit_factor(unit)
-    (start, end), _ = parse_dates(start, end, errors=errors)
+    (start, end), _ = parse_dates(start, end, errors=errors, naive_tz=naive_tz)
     return ((end - start).dt.total_seconds() / 86400.0 / factor).astype(float)

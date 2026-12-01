@@ -57,6 +57,8 @@ Row-level audit outputs are sensitive research data, not shareable logs.
 
 ## Audit Joins
 
+If several measurements share a patient ID, first decide which rows belong to each operation. The [DataFrame selection guide](dataframe.md#choose-a-record-selection-or-join) covers nearest records, repeated labs and eligibility windows.
+
 `audit_cohort_join(features, outcomes, on="patient_id")` returns a `metric`/`count`
 table without merging clinical rows. It reports missing-key rows, duplicate rows
 among nonmissing keys, matched/unmatched keys and rows, and expected inner, left,

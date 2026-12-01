@@ -11,7 +11,7 @@ Use this page for exact call signatures. Use the linked module guides for input 
 - [FHIR Reference](fhir.md): 80 top-level public APIs.
 - [DICOM And Imaging Reference](dicom-imaging.md): 29 top-level public APIs.
 - [BOA Reference](boa.md): 21 top-level public APIs.
-- [Cohort And Analysis Reference](cohort-analysis.md): 74 top-level public APIs.
+- [Cohort And Analysis Reference](cohort-analysis.md): 77 top-level public APIs.
 - [Survival Reference](survival.md): 21 top-level public APIs.
 - [ML, Validation, And Explainability Reference](ml-validation.md): 97 top-level public APIs.
 - [Core, Publication, And Utility Reference](core-publication.md): 99 top-level public APIs.
@@ -22,6 +22,7 @@ Use this page for exact call signatures. Use the linked module guides for input 
 
 - [`fyron.fhir.auth.Auth`](fhir.md#fyronfhirauthauth)
 - [`fyron.fhir.auth.Auth.client_credentials`](fhir.md#fyronfhirauthauthclientcredentials)
+- [`fyron.fhir.auth.Auth.client_credentials_from_env`](fhir.md#fyronfhirauthauthclientcredentialsfromenv)
 - [`fyron.fhir.auth.Auth.token_env`](fhir.md#fyronfhirauthauthtokenenv)
 - [`fyron.fhir.auth.Auth.close`](fhir.md#fyronfhirauthauthclose)
 - [`fyron.fhir.auth.TokenAuth`](fhir.md#fyronfhirauthtokenauth)
@@ -222,8 +223,11 @@ Use this page for exact call signatures. Use the linked module guides for input 
 - [`fyron.dataframe.date_difference`](cohort-analysis.md#fyrondataframedatedifference)
 - [`fyron.dataframe.explode_code_column`](cohort-analysis.md#fyrondataframeexplodecodecolumn)
 - [`fyron.dataframe.icd10_group_prevalence`](cohort-analysis.md#fyrondataframeicd10groupprevalence)
+- [`fyron.dataframe.match_records_by_date`](cohort-analysis.md#fyrondataframematchrecordsbydate)
 - [`fyron.dataframe.normalize_code`](cohort-analysis.md#fyrondataframenormalizecode)
 - [`fyron.dataframe.ops_category_prevalence`](cohort-analysis.md#fyrondataframeopscategoryprevalence)
+- [`fyron.dataframe.rank_records_by_date`](cohort-analysis.md#fyrondataframerankrecordsbydate)
+- [`fyron.dataframe.select_by_date_difference`](cohort-analysis.md#fyrondataframeselectbydatedifference)
 - [`fyron.dataframe.split_code_string`](cohort-analysis.md#fyrondataframesplitcodestring)
 - [`fyron.descriptive.analysis.compare_descriptive_groups`](cohort-analysis.md#fyrondescriptiveanalysiscomparedescriptivegroups)
 - [`fyron.descriptive.analysis.create_table_one`](cohort-analysis.md#fyrondescriptiveanalysiscreatetableone)
@@ -549,7 +553,6 @@ Use this page for exact call signatures. Use the linked module guides for input 
 - [`fyron.llm.agent.LLMAgent.prompt_dataframe`](core-publication.md#fyronllmagentllmagentpromptdataframe)
 - [`fyron.llm.agent.LLMAgent.prompt_df`](core-publication.md#fyronllmagentllmagentpromptdf)
 - [`fyron.llm.agent.LLMAgent.run_prompt_on_dataframe`](core-publication.md#fyronllmagentllmagentrunpromptondataframe)
-- [`fyron.llm.agent.LLMAgent.describe_python_file`](core-publication.md#fyronllmagentllmagentdescribepythonfile)
 - [`fyron.llm.agent.LLMAgent.run_on_directory`](core-publication.md#fyronllmagentllmagentrunondirectory)
 - [`fyron.llm.agent.LLMAgent.prompt_directory`](core-publication.md#fyronllmagentllmagentpromptdirectory)
 - [`fyron.llm.agent.LLMConfig`](core-publication.md#fyronllmagentllmconfig)

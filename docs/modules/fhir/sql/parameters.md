@@ -4,7 +4,7 @@
 
 Use this page when you know the operation and need every argument, its actual Python default and its interactions. Signatures and parameter coverage are generated from the current source; descriptions explain operational choices.
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
 
 ## Reading the tables
 
@@ -164,6 +164,8 @@ def query_df_partitioned(
     deduplicate_by=None,
     continue_on_error=False,
     errors='raise',
+    show_progress=False,
+    return_report=False,
 ):
     ...
 ```
@@ -184,6 +186,8 @@ def query_df_partitioned(
 | `deduplicate_by` (keyword only) | `Optional[Union[str, Sequence[str]]]` | `None` | A result-column name or ordered list of names used for explicit duplicate removal. None retains repeated rows. Choose resource IDs deliberately; do not deduplicate clinical observations by patient alone. |
 | `continue_on_error` (keyword only) | `bool` | `False` | False raises on failed partitions. True allows successful partitions to remain available while failures are recorded. Inspect the manifest/error rows before calling the extract complete. |
 | `errors` (keyword only) | `str` | `'raise'` | `"raise"` or `"record"`. Record mode appends explicit error rows and partition metadata; earlier chunks from a failed partition are discarded. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
+| `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 
 ## query df stream
 
@@ -197,6 +201,8 @@ def query_df_stream(
     params=None,
     rename=None,
     chunksize=10000,
+    *,
+    show_progress=False,
 ):
     ...
 ```
@@ -207,6 +213,7 @@ def query_df_stream(
 | `params` | `Optional[Dict[str, Any] \| Sequence[Any]]` | `None` | Bound SQL values: dictionary for `%(name)s` or sequence for `%s`. query_df_for_keys accepts named scalar filters; its `_fyron_key_` parameter namespace is reserved. |
 | `rename` | `Optional[Dict[str, str]]` | `None` | Optional mapping of existing result column names to desired names; does not change the query or its predicates. |
 | `chunksize` | `int` | `10000` | Positive number of rows per DataFrame/CSV chunk. It does not guarantee server-side cursor streaming or limit the query’s total result size. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 
 ## export query partitioned
 
@@ -236,6 +243,7 @@ def export_query_partitioned(
     rename=None,
     overwrite=False,
     write_completion_record=True,
+    show_progress=False,
 ):
     ...
 ```
@@ -261,6 +269,7 @@ def export_query_partitioned(
 | `rename` (keyword only) | `Optional[Dict[str, str]]` | `None` | Optional mapping of existing result column names to desired names; does not change the query or its predicates. |
 | `overwrite` (keyword only) | `bool` | `False` | Explicitly replace existing output after review. For SQL exports, `skip_existing=False` also permits replacement for compatibility. |
 | `write_completion_record` (keyword only) | `bool` | `True` | Write new hidden JSON completion records for verified restarts. False omits new records; it neither deletes existing JSON nor disables token caching. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 
 ## query df parallel
 
@@ -275,6 +284,9 @@ def query_df_parallel(
     max_workers=None,
     merge='concat',
     unique_on=None,
+    *,
+    show_progress=False,
+    return_report=False,
 ):
     ...
 ```
@@ -286,6 +298,8 @@ def query_df_parallel(
 | `max_workers` | `Optional[int]` | `None` | Optional positive SQL process count. None uses the pool default except `query_df_for_keys`, which defaults to four parallel workers. |
 | `merge` | `str` | `'concat'` | `"concat"` retains every returned observation; `"drop_duplicates"` explicitly removes duplicates using unique_on or all columns. |
 | `unique_on` | `Optional[Sequence[str]]` | `None` | Optional result-column list used only with merge="drop_duplicates". Avoid patient-only deduplication when repeated observations matter. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
+| `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 
 ## query df for keys
 
@@ -305,6 +319,7 @@ def query_df_for_keys(
     parallel=False,
     max_workers=None,
     return_report=False,
+    show_progress=False,
 ):
     ...
 ```
@@ -320,6 +335,7 @@ def query_df_for_keys(
 | `parallel` (keyword only) | `bool` | `False` | Execute SQL batches in separate owned connections. False is easier to inspect. Worker connections do not share a transaction snapshot. |
 | `max_workers` (keyword only) | `Optional[int]` | `None` | Optional positive SQL process count. None uses the pool default except `query_df_for_keys`, which defaults to four parallel workers. |
 | `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 
 ## query from dataframe
 
@@ -341,6 +357,9 @@ def query_from_dataframe(
     unique_on=None,
     param_style='positional',
     param_safety_factor=0.9,
+    *,
+    show_progress=False,
+    return_report=False,
 ):
     ...
 ```
@@ -359,6 +378,8 @@ def query_from_dataframe(
 | `unique_on` | `Optional[Sequence[str]]` | `None` | Optional result-column list used only with merge="drop_duplicates". Avoid patient-only deduplication when repeated observations matter. |
 | `param_style` | `str` | `'positional'` | `"positional"` expands legacy blocks to `%s`; `"named"` uses named bound placeholders. Both bind values rather than interpolate them. |
 | `param_safety_factor` | `float` | `0.9` | Finite fraction in `(0, 1]` of param_limit used for sizing SQL batches. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
+| `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 
 ## query df from
 
@@ -380,6 +401,9 @@ def query_df_from(
     unique_on=None,
     param_style='positional',
     param_safety_factor=0.9,
+    *,
+    show_progress=False,
+    return_report=False,
 ):
     ...
 ```
@@ -398,10 +422,12 @@ def query_df_from(
 | `unique_on` | `Optional[Sequence[str]]` | `None` | Optional result-column list used only with merge="drop_duplicates". Avoid patient-only deduplication when repeated observations matter. |
 | `param_style` | `str` | `'positional'` | `"positional"` expands legacy blocks to `%s`; `"named"` uses named bound placeholders. Both bind values rather than interpolate them. |
 | `param_safety_factor` | `float` | `0.9` | Finite fraction in `(0, 1]` of param_limit used for sizing SQL batches. |
+| `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
+| `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 
 ## Return formats and limits
 
-`query` returns a list of row dictionaries; `query_df`/`query_to_dataframe` and batch queries return DataFrames; `query_df_stream` yields chunks; exports return a partition manifest. Only `query_df_for_keys` supports `return_report=True`, including `rows`, `summary` and `unmatched_keys`. Coverage requires explicit result_key_columns; unmatched means this query returned no row.
+`query` returns a list of row dictionaries; `query_df`/`query_to_dataframe` and batch queries return DataFrames; `query_df_stream` yields chunks; exports return a partition manifest. `query_df_from`, `query_from_dataframe` and `query_df_for_keys` accept `show_progress=True` and `return_report=True` for batch counts and status. Partitioned reads and parallel jobs also accept these options. Stream progress counts delivered rows; export progress counts parts and the returned manifest records their status. The key-based report also includes `unmatched_keys`. Coverage requires explicit result_key_columns; unmatched means this query returned no row.
 
 **Sensitive outputs:** result paths, identifiers, URLs and detailed reports belong in approved research storage. Progress logs use controlled labels and counts.
 

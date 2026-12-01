@@ -211,3 +211,19 @@ FHIR REST and DICOMweb coordinate supported shared authentication across their w
 | Cache permission or unattended failure | Check supported OS, ownership, cache location and whether an approved first run established reusable credentials. |
 
 Share controlled error types and status codes when asking for help, not tokens, response bodies or identifying URLs. See [Safe Network Diagnostics](../diagnostics.md).
+
+### Reuse service-account settings by prefix
+
+In the current checkout, load your environment once and select the registration for the service you are calling:
+
+```python
+from fyron import Auth, load_env
+
+load_env()
+with Auth.client_credentials_from_env("FHIR") as auth:
+    # Pass auth to FHIRRestClient. For DICOMDownloader use prefix "DICOM";
+    # for DocumentDownloader use "DOCUMENT", with that service's registration.
+    pass
+```
+
+Set `<PREFIX>_CLIENT_ID`, `<PREFIX>_CLIENT_SECRET` and either `<PREFIX>_TOKEN_URL` or `<PREFIX>_ISSUER`. The explicit token endpoint takes precedence. `<PREFIX>_SCOPE` defaults to the empty string. This helper delegates to the existing renewable client credentials flow. `client_auth_method` and `session` can be supplied explicitly.

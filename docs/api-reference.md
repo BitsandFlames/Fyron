@@ -377,7 +377,6 @@ from fyron import DocumentDownloader, LLMAgent
 | `LLMAgent.prompt(...)` | Single prompt |
 | `LLMAgent.prompt_documents(...)` | Prompt over text snippets or file paths |
 | `LLMAgent.prompt_dataframe(...)` | Prompt row-wise over a DataFrame column |
-| `LLMAgent.describe_python_file(...)` | Generate methods-style text from code |
 
 ## Cohort
 

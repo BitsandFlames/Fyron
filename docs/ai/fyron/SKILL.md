@@ -423,6 +423,11 @@ Explain token renewal as demand-driven, not background keep-alive. Static Bearer
 
 Current project source uses CC BY-NC 4.0. Describe it as source available for noncommercial use with attribution, not OSI open source or research-only. Preserve third-party licenses and earlier MIT permissions. Never rewrite historical release licensing or replace published artifacts; a future distribution of the license change needs a new version. Keep package metadata and documentation consistent.
 
+For DataFrame-driven SQL reads, use `show_progress=True` for completed batches and
+cumulative returned rows. Use `return_report=True` for count-only batch status
+tables. On a database batch failure, inspect `SQLQueryError.batch_report`; unconfirmed
+work has no known outcome. Keep patient identifiers out of progress displays.
+
 For SQL diagnostics, configure the shared Fyron console logger and use
 `FHIRSQLClient(log_queries=True)` for timed INFO activity and row/chunk counts.
 `SQLQueryError` provides controlled PostgreSQL-code-based troubleshooting hints.

@@ -141,7 +141,6 @@ For workflow context, see [Core, Publication, And Utility module guide](../modul
 - [`fyron.llm.agent.LLMAgent.prompt_dataframe`](#fyronllmagentllmagentpromptdataframe)
 - [`fyron.llm.agent.LLMAgent.prompt_df`](#fyronllmagentllmagentpromptdf)
 - [`fyron.llm.agent.LLMAgent.run_prompt_on_dataframe`](#fyronllmagentllmagentrunpromptondataframe)
-- [`fyron.llm.agent.LLMAgent.describe_python_file`](#fyronllmagentllmagentdescribepythonfile)
 - [`fyron.llm.agent.LLMAgent.run_on_directory`](#fyronllmagentllmagentrunondirectory)
 - [`fyron.llm.agent.LLMAgent.prompt_directory`](#fyronllmagentllmagentpromptdirectory)
 - [`fyron.llm.agent.LLMConfig`](#fyronllmagentllmconfig)
@@ -3063,7 +3062,7 @@ Download all URLs from a DataFrame column.
 **Import path:** `fyron.documents.client.DocumentDownloader.download_from_dataframe`
 
 ```python
-DocumentDownloader.download_from_dataframe(self, df: pd.DataFrame, url_col: str = 'document_url', results_csv: Optional[Union[str, pathlib.Path]] = None, *, id_col: Optional[str] = None, return_report: bool = False, show_progress: bool = False) -> Union[pd.DataFrame, Dict[str, object]]
+DocumentDownloader.download_from_dataframe(self, df: pd.DataFrame, url_col: str = 'document_url', results_csv: Optional[Union[str, pathlib.Path]] = None, *, id_col: Optional[str] = None, folder_cols: Optional[Union[str, Sequence[str]]] = None, return_report: bool = False, show_progress: bool = False) -> Union[pd.DataFrame, Dict[str, object]]
 ```
 
 #### Parameters
@@ -3073,7 +3072,8 @@ DocumentDownloader.download_from_dataframe(self, df: pd.DataFrame, url_col: str 
 | `df` | yes | `pd.DataFrame` |  | Input table with unique column names. |
 | `url_col` | no | `str` | `'document_url'` | Column containing document URLs. |
 | `results_csv` | no | `Optional[Union[str, pathlib.Path]]` | `None` | Optional results CSV destination, separate from document paths. |
-| `id_col` | no | `Optional[str]` | `None` | Optional column of unique filename-safe string or integer IDs. Omit to retain URL-hash naming. IDs are validated before requests. |
+| `id_col` | no | `Optional[str]` | `None` | Optional column of unique filename-safe string or integer IDs. Omit to retain URL-hash naming. IDs are unique within each destination folder. |
+| `folder_cols` | no | `Optional[Union[str, Sequence[str]]]` | `None` | Column name or ordered column names forming subfolders under output_dir. Files go directly inside the chosen folder. Group values are included in results. |
 | `return_report` | no | `bool` | `False` | Return data plus per-task rows and summary tables when True. |
 | `show_progress` | no | `bool` | `False` | Display completed-document progress; default False. |
 
@@ -3090,7 +3090,7 @@ Short alias for download_from_dataframe.
 **Import path:** `fyron.documents.client.DocumentDownloader.download_from_df`
 
 ```python
-DocumentDownloader.download_from_df(self, df: pd.DataFrame, url_col: str = 'document_url', results_csv: Optional[Union[str, pathlib.Path]] = None, *, id_col: Optional[str] = None, return_report: bool = False, show_progress: bool = False) -> Union[pd.DataFrame, Dict[str, object]]
+DocumentDownloader.download_from_df(self, df: pd.DataFrame, url_col: str = 'document_url', results_csv: Optional[Union[str, pathlib.Path]] = None, *, id_col: Optional[str] = None, folder_cols: Optional[Union[str, Sequence[str]]] = None, return_report: bool = False, show_progress: bool = False) -> Union[pd.DataFrame, Dict[str, object]]
 ```
 
 #### Parameters
@@ -3100,7 +3100,8 @@ DocumentDownloader.download_from_df(self, df: pd.DataFrame, url_col: str = 'docu
 | `df` | yes | `pd.DataFrame` |  | Input table with unique column names. |
 | `url_col` | no | `str` | `'document_url'` | Column containing document URLs. |
 | `results_csv` | no | `Optional[Union[str, pathlib.Path]]` | `None` | Optional results CSV destination, separate from document paths. |
-| `id_col` | no | `Optional[str]` | `None` | Optional column of unique filename-safe string or integer IDs. Omit to retain URL-hash naming. IDs are validated before requests. |
+| `id_col` | no | `Optional[str]` | `None` | Optional column of unique filename-safe string or integer IDs. Omit to retain URL-hash naming. IDs are unique within each destination folder. |
+| `folder_cols` | no | `Optional[Union[str, Sequence[str]]]` | `None` | Column name or ordered column names forming subfolders under output_dir. Files go directly inside the chosen folder. Group values are included in results. |
 | `return_report` | no | `bool` | `False` | Return data plus per-task rows and summary tables when True. |
 | `show_progress` | no | `bool` | `False` | Display completed-document progress; default False. |
 
@@ -3239,17 +3240,18 @@ Send a single prompt and return the model response.
 **Import path:** `fyron.llm.agent.LLMAgent.prompt`
 
 ```python
-LLMAgent.prompt(self, user_prompt: str, *, image_path: Optional[str] = None, file_path: Optional[str] = None, mode: str = 'text') -> str
+LLMAgent.prompt(self, user_prompt: str, *, image_path: Optional[str] = None, image_paths: Sequence[str | pathlib.Path] | None = None, file_path: Optional[str] = None, mode: str = 'text') -> str
 ```
 
 #### Parameters
 
 | Parameter | Required | Type | Default | Description |
 | --- | --- | --- | --- | --- |
-| `user_prompt` | yes | `str` |  | See signature. |
-| `image_path` | no | `Optional[str]` | `None` | See signature. |
-| `file_path` | no | `Optional[str]` | `None` | See signature. |
-| `mode` | no | `str` | `'text'` | See signature. |
+| `user_prompt` | yes | `str` |  | Text instruction sent to the model. |
+| `image_path` | no | `Optional[str]` | `None` | Single image for a multimodal prompt. |
+| `image_paths` | no | `Sequence[str  or  pathlib.Path]  or  None` | `None` | Ordered local image paths sent together in image or auto mode. Supply separately from image_path and file_path. |
+| `file_path` | no | `Optional[str]` | `None` | Optional file for a provider-supported file request. |
+| `mode` | no | `str` | `'text'` | Request mode, such as text, image, pdf or auto. |
 
 #### Returns
 
@@ -3264,17 +3266,18 @@ Alias for prompt (kept for convenience).
 **Import path:** `fyron.llm.agent.LLMAgent.chat`
 
 ```python
-LLMAgent.chat(self, user_prompt: str, *, image_path: Optional[str] = None, file_path: Optional[str] = None, mode: str = 'text') -> str
+LLMAgent.chat(self, user_prompt: str, *, image_path: Optional[str] = None, image_paths: Sequence[str | pathlib.Path] | None = None, file_path: Optional[str] = None, mode: str = 'text') -> str
 ```
 
 #### Parameters
 
 | Parameter | Required | Type | Default | Description |
 | --- | --- | --- | --- | --- |
-| `user_prompt` | yes | `str` |  | See signature. |
-| `image_path` | no | `Optional[str]` | `None` | See signature. |
-| `file_path` | no | `Optional[str]` | `None` | See signature. |
-| `mode` | no | `str` | `'text'` | See signature. |
+| `user_prompt` | yes | `str` |  | Text instruction sent to the model. |
+| `image_path` | no | `Optional[str]` | `None` | Single image for a multimodal prompt. |
+| `image_paths` | no | `Sequence[str  or  pathlib.Path]  or  None` | `None` | Ordered local image paths sent together in image or auto mode. Supply separately from image_path and file_path. |
+| `file_path` | no | `Optional[str]` | `None` | Optional file for a provider-supported file request. |
+| `mode` | no | `str` | `'text'` | Request mode, such as text, image, pdf or auto. |
 
 #### Returns
 
@@ -3522,30 +3525,6 @@ LLMAgent.run_prompt_on_dataframe(self, df: pd.DataFrame, text_col: str, prompt: 
 #### Returns
 
 `pd.DataFrame`
-
-**See also:** [Core, Publication, And Utility module guide](../modules/core.md).
-
-#### `fyron.llm.agent.LLMAgent.describe_python_file`
-
-Generate a scientific-methods style description of a Python file.
-
-**Import path:** `fyron.llm.agent.LLMAgent.describe_python_file`
-
-```python
-LLMAgent.describe_python_file(self, file_path: str | pathlib.Path, output_md: str | pathlib.Path, prompt: Optional[str] = None) -> str
-```
-
-#### Parameters
-
-| Parameter | Required | Type | Default | Description |
-| --- | --- | --- | --- | --- |
-| `file_path` | yes | `str  or  pathlib.Path` |  | Path to the Python file to analyze. |
-| `output_md` | yes | `str  or  pathlib.Path` |  | Path to write the markdown summary. |
-| `prompt` | no | `Optional[str]` | `None` | Optional prompt override. |
-
-#### Returns
-
-`str`
 
 **See also:** [Core, Publication, And Utility module guide](../modules/core.md).
 

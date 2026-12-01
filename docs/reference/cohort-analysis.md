@@ -26,8 +26,11 @@ For workflow context, see [Cohort And Analysis module guide](../modules/cohort.m
 - [`fyron.dataframe.date_difference`](#fyrondataframedatedifference)
 - [`fyron.dataframe.explode_code_column`](#fyrondataframeexplodecodecolumn)
 - [`fyron.dataframe.icd10_group_prevalence`](#fyrondataframeicd10groupprevalence)
+- [`fyron.dataframe.match_records_by_date`](#fyrondataframematchrecordsbydate)
 - [`fyron.dataframe.normalize_code`](#fyrondataframenormalizecode)
 - [`fyron.dataframe.ops_category_prevalence`](#fyrondataframeopscategoryprevalence)
+- [`fyron.dataframe.rank_records_by_date`](#fyrondataframerankrecordsbydate)
+- [`fyron.dataframe.select_by_date_difference`](#fyrondataframeselectbydatedifference)
 - [`fyron.dataframe.split_code_string`](#fyrondataframesplitcodestring)
 - [`fyron.descriptive.analysis.compare_descriptive_groups`](#fyrondescriptiveanalysiscomparedescriptivegroups)
 - [`fyron.descriptive.analysis.create_table_one`](#fyrondescriptiveanalysiscreatetableone)
@@ -303,7 +306,7 @@ Add a date-difference feature from two DataFrame columns.
 **Import path:** `fyron.dataframe.add_date_difference`
 
 ```python
-add_date_difference(df: pd.DataFrame, start_col: str, end_col: str, output_col: str, *, unit: TimeUnit = 'days', absolute: bool = False, allow_negative: bool = True, errors: str = 'coerce') -> pd.DataFrame
+add_date_difference(df: pd.DataFrame, start_col: str, end_col: str, output_col: str, *, unit: TimeUnit = 'days', absolute: bool = False, allow_negative: bool = True, errors: str = 'coerce', naive_tz: str | None = None) -> pd.DataFrame
 ```
 
 ### Parameters
@@ -318,6 +321,7 @@ add_date_difference(df: pd.DataFrame, start_col: str, end_col: str, output_col: 
 | `absolute` | no | `bool` | `False` | If True, store absolute differences. |
 | `allow_negative` | no | `bool` | `True` | If False, raise when a non-missing negative interval is computed. |
 | `errors` | no | `str` | `'coerce'` | Date parsing policy: ``"coerce"`` (default) or ``"raise"``. |
+| `naive_tz` | no | `str  or  None` | `None` | Local timezone for naive timestamps before UTC alignment. DST ambiguities raise. |
 
 ### Returns
 
@@ -533,7 +537,7 @@ Calculate a date difference in days, weeks, months, or years.
 **Import path:** `fyron.dataframe.date_difference`
 
 ```python
-date_difference(start: Any, end: Any, *, unit: TimeUnit = 'days', absolute: bool = False, errors: str = 'coerce') -> pd.Series
+date_difference(start: Any, end: Any, *, unit: TimeUnit = 'days', absolute: bool = False, errors: str = 'coerce', naive_tz: str | None = None) -> pd.Series
 ```
 
 ### Parameters
@@ -545,6 +549,7 @@ date_difference(start: Any, end: Any, *, unit: TimeUnit = 'days', absolute: bool
 | `unit` | no | `TimeUnit` | `'days'` | Output unit: ``"days"``, ``"weeks"``, ``"months"``, or ``"years"``. |
 | `absolute` | no | `bool` | `False` | If True, return absolute differences. |
 | `errors` | no | `str` | `'coerce'` | ``"coerce"`` makes malformed dates missing; ``"raise"`` rejects them. Aware timestamps use UTC elapsed time; naive/aware mixtures raise. Scalars broadcast to vectors; Series indices must agree exactly. |
+| `naive_tz` | no | `str  or  None` | `None` | Local timezone for naive timestamps before UTC alignment. DST ambiguities raise. |
 
 ### Returns
 
@@ -602,6 +607,41 @@ icd10_group_prevalence(df: pd.DataFrame, *, group_cols: Sequence[str] | None = N
 
 **See also:** [Cohort And Analysis module guide](../modules/cohort.md).
 
+## `fyron.dataframe.match_records_by_date`
+
+Attach one dated record per anchor within matching keys, preserving unmatched anchors.
+
+**Import path:** `fyron.dataframe.match_records_by_date`
+
+```python
+match_records_by_date(anchors: pd.DataFrame, records: pd.DataFrame, *, by: str | Sequence[str], reference_col: str, date_col: str, direction: str = 'either', select: str = 'nearest', unit: TimeUnit = 'days', naive_tz: str | None = None, prefix: str = 'matched_', max_gap: float | None = None, allow_exact_matches: bool = True, tie_break_by: str | Sequence[str] | Mapping[str, bool] | None = None, return_report: bool = False) -> pd.DataFrame | dict
+```
+
+### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anchors` | yes | `pd.DataFrame` |  | Reference rows; original order and index are retained. |
+| `records` | yes | `pd.DataFrame` |  | Candidate records. A record may match more than one anchor. |
+| `by` | yes | `str  or  Sequence[str]` |  | Shared key column or columns. Missing keys never match. |
+| `reference_col` | yes | `str` |  | Anchor timestamp column. |
+| `date_col` | yes | `str` |  | Record timestamp column. |
+| `direction` | no | `str` | `'either'` | Either, before or after (lowercase); an exact timestamp qualifies for each. |
+| `select` | no | `str` | `'nearest'` | Nearest or farthest (lowercase) by absolute elapsed time. Ties prefer input order. |
+| `unit` | no | `TimeUnit` | `'days'` | Signed difference unit: days, weeks, months or years. |
+| `naive_tz` | no | `str  or  None` | `None` | Optional assumed timezone for naive values. Aware timestamps align to UTC. |
+| `prefix` | no | `str` | `'matched_'` | Prefix for attached record fields and date_difference. |
+| `max_gap` | no | `float  or  None` | `None` | Inclusive maximum absolute difference in the selected unit. |
+| `allow_exact_matches` | no | `bool` | `True` | Include zero differences by default. |
+| `tie_break_by` | no | `str  or  Sequence[str]  or  Mapping[str, bool]  or  None` | `None` | Candidate columns in priority order, or a mapping to ascending (True) or descending (False). Missing priorities sort last; residual ties use input order. |
+| `return_report` | no | `bool` | `False` | Return data plus report.rows and report.summary, including candidate and tie counts. |
+
+### Returns
+
+`pandas.DataFrame` - Anchor rows plus prefixed record fields and signed elapsed differences.
+
+**See also:** [Cohort And Analysis module guide](../modules/cohort.md).
+
 ## `fyron.dataframe.normalize_code`
 
 Normalize one clinical code value for matching.
@@ -648,6 +688,76 @@ ops_category_prevalence(df: pd.DataFrame, *, category_cols: Sequence[str] | None
 ### Returns
 
 `pandas.DataFrame` - Prevalence table with category, column, patient count, and percent.
+
+**See also:** [Cohort And Analysis module guide](../modules/cohort.md).
+
+## `fyron.dataframe.rank_records_by_date`
+
+Return eligible records in long format, ranked separately for each anchor.
+
+**Import path:** `fyron.dataframe.rank_records_by_date`
+
+```python
+rank_records_by_date(anchors: pd.DataFrame, records: pd.DataFrame, *, by: str | Sequence[str], reference_col: str, date_col: str, direction: str = 'either', select: str = 'nearest', unit: TimeUnit = 'days', naive_tz: str | None = None, prefix: str = 'matched_', n: int | None = 1, max_gap: float | None = None, allow_exact_matches: bool = True, tie_break_by: str | Sequence[str] | Mapping[str, bool] | None = None, return_report: bool = False) -> pd.DataFrame | dict
+```
+
+### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anchors` | yes | `pd.DataFrame` |  | Reference rows; original order and index are retained. |
+| `records` | yes | `pd.DataFrame` |  | Candidate records. A record may match more than one anchor. |
+| `by` | yes | `str  or  Sequence[str]` |  | Shared key column or columns. Missing keys never match. |
+| `reference_col` | yes | `str` |  | Anchor timestamp column. |
+| `date_col` | yes | `str` |  | Record timestamp column. |
+| `direction` | no | `str` | `'either'` | Either, before or after (lowercase); an exact timestamp qualifies for each. |
+| `select` | no | `str` | `'nearest'` | Nearest or farthest (lowercase) by absolute elapsed time. Ties prefer input order. |
+| `unit` | no | `TimeUnit` | `'days'` | Signed difference unit: days, weeks, months or years. |
+| `naive_tz` | no | `str  or  None` | `None` | Optional assumed timezone for naive values. Aware timestamps align to UTC. |
+| `prefix` | no | `str` | `'matched_'` | Prefix for attached record fields and date_difference. |
+| `n` | no | `int  or  None` | `1` | Maximum rows per anchor. None returns every eligible record. |
+| `max_gap` | no | `float  or  None` | `None` | Inclusive maximum absolute difference in the selected unit. |
+| `allow_exact_matches` | no | `bool` | `True` | Include zero differences by default. |
+| `tie_break_by` | no | `str  or  Sequence[str]  or  Mapping[str, bool]  or  None` | `None` | Candidate columns in priority order, or a mapping to ascending (True) or descending (False). Missing priorities sort last; residual ties use input order. |
+| `return_report` | no | `bool` | `False` | Return data plus report.rows and report.summary, including candidate and tie counts. |
+
+### Returns
+
+`pandas.DataFrame` - One row per retained match with a one-based prefixed rank. Unmatched anchors appear only in the optional report.
+
+**See also:** [Cohort And Analysis module guide](../modules/cohort.md).
+
+## `fyron.dataframe.select_by_date_difference`
+
+Select one existing row per group by the absolute elapsed date difference.
+
+**Import path:** `fyron.dataframe.select_by_date_difference`
+
+```python
+select_by_date_difference(df: pd.DataFrame, *, by: str | Sequence[str], reference_col: str, date_col: str, direction: str = 'either', select: str = 'nearest', unit: TimeUnit = 'days', naive_tz: str | None = None, output_col: str = 'date_difference', max_gap: float | None = None, allow_exact_matches: bool = True, tie_break_by: str | Sequence[str] | Mapping[str, bool] | None = None, return_report: bool = False) -> pd.DataFrame | dict
+```
+
+### Parameters
+
+| Parameter | Required | Type | Default | Description |
+| --- | --- | --- | --- | --- |
+| `df` | yes | `pd.DataFrame` |  | Table containing both dates on every row. Missing keys or dates are excluded. |
+| `by` | yes | `str  or  Sequence[str]` |  | Grouping columns, e.g. patient and operation ID. |
+| `reference_col` | yes | `str` |  | Anchor timestamp column. |
+| `date_col` | yes | `str` |  | Candidate timestamp on the same row. |
+| `direction` | no | `str` | `'either'` | Either, before or after the anchor (lowercase; boundaries inclusive). |
+| `select` | no | `str` | `'nearest'` | Nearest or farthest (lowercase). Ties use the first eligible input row. |
+| `unit` | no | `TimeUnit` | `'days'` | Output duration in days, weeks, months or years. |
+| `naive_tz` | no | `str  or  None` | `None` | Optional timezone for naive values before UTC alignment. |
+| `output_col` | no | `str` | `'date_difference'` | New signed difference column (candidate minus anchor). |
+| `max_gap` | no | `float  or  None` | `None` | Inclusive maximum absolute difference in the selected unit. |
+| `allow_exact_matches` | no | `bool` | `True` | Include zero differences by default. |
+| `tie_break_by` | no | `str  or  Sequence[str]  or  Mapping[str, bool]  or  None` | `None` | Candidate columns in priority order, or a mapping to ascending (True) or descending (False). Missing priorities sort last; residual ties use input order. |
+| `return_report` | no | `bool` | `False` | Return data plus report.rows and report.summary, including candidate and tie counts. |
+
+### Returns
+
+`pandas.DataFrame` - Selected original rows in input order with their signed differences.
 
 **See also:** [Cohort And Analysis module guide](../modules/cohort.md).
 

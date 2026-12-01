@@ -74,7 +74,8 @@ COMMON = {
     'url': 'Approved HTTP(S) document URL, or a relative URL with a configured base URL. Embedded credentials and whitespace are rejected.',
     'urls': 'Iterable of approved document URLs. Use a DataFrame method when you also need per-document custom IDs.',
     'url_col': 'Input column containing document URLs.',
-    'id_col': 'Optional column of unique filename-safe document IDs. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected.',
+    'folder_cols': 'One column or ordered columns for nested folders. Files are saved directly in each group folder, and the selected columns accompany every result.',
+    'id_col': 'Optional column of filename-safe document IDs, unique within each destination folder. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected.',
     'document_id': 'Optional custom string/integer ID for one document. Replaces the default hash in automatic names; explicit `output_path` still takes precedence.',
     'output_path': 'Optional exact destination file for one document. Overrides automatic directory/name choices. Existing-file protection still applies.',
     'timeout': 'Positive finite network connect/read timeout in seconds. Python defaults to 30; document CLI defaults to 90. Not a whole-batch deadline.',
@@ -174,7 +175,7 @@ def render(kind, name, source, base, title):
     lines = [f'# {title}: complete parameter reference', '',
         f'[Back to the workflow guide](../{Path(base).name}.md)', '',
         'Use this page when you know the operation and need every argument, its actual Python default and its interactions. Signatures and parameter coverage are generated from the current source; descriptions explain operational choices.', '',
-        '**Version scope:** Fyron 0.3.20b8 (Beta 8). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.', '',
+        '**Version scope:** Fyron 0.3.20b9 (Beta 9). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.', '',
         '## Reading the tables', '',
         '- **Required** means the Python signature has no default. A default of `None` can still require environment configuration or a value from the resource.',
         '- **Keyword only** arguments must be passed by name. Boolean options accept Python `True` / `False`; `None` is a separate inherit/unset choice where documented.',
@@ -210,7 +211,7 @@ def render(kind, name, source, base, title):
     lines += ['', '## Return formats and limits', '']
     returns = {
         'rest': 'Fetch methods yield bundles. DataFrame methods return a DataFrame or a dictionary of tables according to conversion output; `return_report=True` wraps data with `report.rows` and `report.summary`. A failure raises. Write methods return FHIRWriteResult metadata. An exhausted page sequence is not proof against hidden server caps.',
-        'sql': '`query` returns a list of row dictionaries; `query_df`/`query_to_dataframe` and batch queries return DataFrames; `query_df_stream` yields chunks; exports return a partition manifest. Only `query_df_for_keys` supports `return_report=True`, including `rows`, `summary` and `unmatched_keys`. Coverage requires explicit result_key_columns; unmatched means this query returned no row.',
+        'sql': '`query` returns a list of row dictionaries; `query_df`/`query_to_dataframe` and batch queries return DataFrames; `query_df_stream` yields chunks; exports return a partition manifest. `query_df_from`, `query_from_dataframe` and `query_df_for_keys` accept `show_progress=True` and `return_report=True` for batch counts and status. Partitioned reads and parallel jobs also accept these options. Stream progress counts delivered rows; export progress counts parts and the returned manifest records their status. The key-based report also includes `unmatched_keys`. Coverage requires explicit result_key_columns; unmatched means this query returned no row.',
         'dicom': '`download_series` returns DicomResult; `download_study` returns a list of series results. Batch methods return a DataFrame, or data with `report.rows` / `report.summary` when requested. A study can yield multiple series rows. Completion records verify local files, not the server inventory.',
         'documents': '`download_url` returns DocumentResult; batch methods return a DataFrame, or data with `report.rows` / `report.summary` when requested. Batch results retain input order. The internal download_id remains the source URL hash even with custom filenames. PDF/MIME checks do not establish clinical validity.',
     }

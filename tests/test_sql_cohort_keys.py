@@ -199,3 +199,55 @@ def test_postgres_legacy_order_repetition_and_quoted_blocks(synthetic_postgres, 
         {'a':'a','b':'b'}, param_style=style)
     assert result['id'].tolist() == ['001','002']
     assert result['literal'].tolist() == ['{a}','{a}']
+
+
+def test_dataframe_progress_report_counts_empty_batches_and_deduplication(capsys):
+    def query(sql, params=None):
+        return pd.DataFrame({"value": [4, 4] if params == [1] else []})
+    client = client_with_query(query)
+    result = client.query_df_from(pd.DataFrame({"id": [1, 2]}), "SELECT value WHERE id IN ({ids})",
+                                  {"ids": "id"}, merge="drop_duplicates", chunk_size=1,
+                                  return_report=True, show_progress=True)
+    assert result["report"]["rows"]["returned_rows"].tolist() == [2, 0]
+    assert result["report"]["rows"]["status"].tolist() == ["completed", "completed"]
+    assert result["report"]["summary"].iloc[0].to_dict() == {
+        "input_rows": 2, "completed_batches": 2, "returned_rows": 2, "output_rows": 1}
+    assert "rows=2" in capsys.readouterr().err
+
+
+def test_dataframe_failed_batch_status_without_values():
+    def query(sql, params=None):
+        if params == [2]:
+            raise RuntimeError("synthetic private data")
+        return pd.DataFrame({"value": ["sensitive"]})
+    with pytest.raises(SQLQueryError) as caught:
+        client_with_query(query).query_df_from(pd.DataFrame({"id": [1, 2, 3]}),
+            "SELECT value WHERE id IN ({ids})", {"ids": "id"}, chunk_size=1)
+    report = caught.value.batch_report
+    assert report.status.tolist() == ["completed", "failed", "unconfirmed"]
+    assert report.returned_rows.isna().tolist() == [False, True, True]
+    assert "sensitive" not in report.to_string()
+
+
+def test_parallel_batch_order_independent_of_progress(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from fyron.fhir import sql as module
+
+    def outcomes(worker, args):
+        return [(i, pd.DataFrame({"value": [i]}), 0.5, None) for i, _ in reversed(list(args))]
+    monkeypatch.setattr(module.mp, "Pool", lambda **kwargs: nullcontext(SimpleNamespace(imap_unordered=outcomes)))
+    client = client_with_query(None)
+    client.config, client.connect_timeout = None, 10
+    result = client.query_df_from(pd.DataFrame({"id": [1, 2]}), "SELECT value WHERE id IN ({ids})",
+                                  {"ids": "id"}, chunk_size=1, parallel=True, return_report=True)
+    assert result["data"].value.tolist() == [0, 1]
+    assert result["report"]["rows"].batch.tolist() == [1, 2]
+
+
+def test_parallel_report_empty_job_list():
+    result = client_with_query(None).query_df_parallel([], return_report=True)
+    assert result["data"].empty and result["report"]["rows"].empty
+    assert result["report"]["summary"].iloc[0].to_dict() == {
+        "completed_batches": 0, "returned_rows": 0, "output_rows": 0,
+    }

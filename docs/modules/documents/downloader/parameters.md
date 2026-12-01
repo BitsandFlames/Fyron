@@ -4,7 +4,7 @@
 
 Use this page when you know the operation and need every argument, its actual Python default and its interactions. Signatures and parameter coverage are generated from the current source; descriptions explain operational choices.
 
-**Version scope:** Fyron 0.3.20b8 (Beta 8). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
+**Version scope:** Fyron 0.3.20b9 (Beta 9). The reporting, deadline, naming and validation options below require Beta 5 or newer; they are not available in previously published Beta 4 packages.
 
 ## Reading the tables
 
@@ -163,6 +163,7 @@ def download_from_dataframe(
     results_csv=None,
     *,
     id_col=None,
+    folder_cols=None,
     return_report=False,
     show_progress=False,
 ):
@@ -174,7 +175,8 @@ def download_from_dataframe(
 | `df` | `pd.DataFrame` | **Required** | Input pandas DataFrame. Column labels must be unique; mapped identifiers must meet the method’s missing-value rules. Preserve identifier strings and leading zeros. |
 | `url_col` | `str` | `'document_url'` | Input column containing document URLs. |
 | `results_csv` | `Optional[Union[str, pathlib.Path]]` | `None` | Optional sensitive CSV of outcome rows and actual paths. Written atomically; keep it separate from downloaded files and client metadata. |
-| `id_col` (keyword only) | `Optional[str]` | `None` | Optional column of unique filename-safe document IDs. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected. |
+| `id_col` (keyword only) | `Optional[str]` | `None` | Optional column of filename-safe document IDs, unique within each destination folder. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected. |
+| `folder_cols` (keyword only) | `Optional[Union[str, Sequence[str]]]` | `None` | One column or ordered columns for nested folders. Files are saved directly in each group folder, and the selected columns accompany every result. |
 | `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 | `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 
@@ -191,6 +193,7 @@ def download_from_df(
     results_csv=None,
     *,
     id_col=None,
+    folder_cols=None,
     return_report=False,
     show_progress=False,
 ):
@@ -202,7 +205,8 @@ def download_from_df(
 | `df` | `pd.DataFrame` | **Required** | Input pandas DataFrame. Column labels must be unique; mapped identifiers must meet the method’s missing-value rules. Preserve identifier strings and leading zeros. |
 | `url_col` | `str` | `'document_url'` | Input column containing document URLs. |
 | `results_csv` | `Optional[Union[str, pathlib.Path]]` | `None` | Optional sensitive CSV of outcome rows and actual paths. Written atomically; keep it separate from downloaded files and client metadata. |
-| `id_col` (keyword only) | `Optional[str]` | `None` | Optional column of unique filename-safe document IDs. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected. |
+| `id_col` (keyword only) | `Optional[str]` | `None` | Optional column of filename-safe document IDs, unique within each destination folder. Strings preserve leading zeros; integers are accepted, but floats, booleans, missing values and case-insensitive duplicates are rejected. |
+| `folder_cols` (keyword only) | `Optional[Union[str, Sequence[str]]]` | `None` | One column or ordered columns for nested folders. Files are saved directly in each group folder, and the selected columns accompany every result. |
 | `return_report` (keyword only) | `bool` | `False` | False keeps the normal data return. True returns `{"data": ..., "report": ...}`. Read the return-format section below for the client-specific report tables. |
 | `show_progress` (keyword only) | `bool` | `False` | Display a progress bar. Units depend on the operation: pages, partitions, input queries or download tasks. Disable for noninteractive jobs; CLI quiet/no-progress/JSON settings disable bars. |
 

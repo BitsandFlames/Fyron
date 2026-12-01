@@ -236,15 +236,16 @@ class DocumentDownloader:
         chosen_id = download_id if document_id is None else _validate_document_id(document_id)
         filename = _filename_from_url(full_url) if document_id is None else chosen_id
         destination_dir = self.output_dir / chosen_id
-        if self.flat_output and output_path is None:
-            destination_dir = self.output_dir.resolve()
+        folder = getattr(self._batch_state, "folder", None)
+        if (self.flat_output or folder is not None) and output_path is None:
+            destination_dir = self.output_dir.resolve() if folder is None else folder
             filename = chosen_id
         target_path = (pathlib.Path(output_path) if output_path is not None
                        else destination_dir / filename)
         target_dir = target_path.parent
 
         completion_key = f"document:{self.save_mode}:{self.force_extension or ''}"
-        if document_id is not None or output_path is not None or self.flat_output or self.require_pdf or not self.allow_redirects:
+        if document_id is not None or output_path is not None or self.flat_output or folder is not None or self.require_pdf or not self.allow_redirects:
             # Legacy keys remain valid only for the unchanged default policy.
             completion_key += (f":{download_id}:{target_path.name}"
                                f":pdf={self.require_pdf}:redirects={self.allow_redirects}")
@@ -416,6 +417,7 @@ class DocumentDownloader:
         results_csv: Optional[Union[str, pathlib.Path]] = None,
         *,
         id_col: Optional[str] = None,
+        folder_cols: Optional[Union[str, Sequence[str]]] = None,
         return_report: bool = False,
         show_progress: bool = False,
     ) -> Union[pd.DataFrame, Dict[str, object]]:
@@ -431,7 +433,10 @@ class DocumentDownloader:
             Optional results CSV destination, separate from document paths.
         id_col:
             Optional column of unique filename-safe string or integer IDs.
-            Omit to retain URL-hash naming. IDs are validated before requests.
+            Omit to retain URL-hash naming. IDs are unique within each destination folder.
+        folder_cols:
+            Column name or ordered column names forming subfolders under output_dir.
+            Files go directly inside the chosen folder. Group values are included in results.
 
         return_report:
             Return data plus per-task rows and summary tables when True.
@@ -450,7 +455,7 @@ class DocumentDownloader:
         if not df.columns.is_unique:
             raise ValueError("Document table columns must be unique.")
         urls = [self._resolve_url(url) for url in df[url_col].tolist()]
-        ids = _document_ids(df, id_col)
+        columns, folders, ids = _document_layout(df, folder_cols, id_col, self.output_dir)
         destinations = {}
         results = {}
         cancellation = threading.Event()
@@ -460,7 +465,7 @@ class DocumentDownloader:
             started = time.monotonic()
             self._batch_state.cancel_event = cancellation
             try:
-                item = self._download_batch_url(urls[number], ids[number], destinations)
+                item = self._download_batch_url(urls[number], ids[number], destinations, folders[number])
                 return number, item, time.monotonic() - started
             finally:
                 del self._batch_state.cancel_event
@@ -471,8 +476,12 @@ class DocumentDownloader:
             completed_task([item])
             progress.update(1)
         def result_frame():
-            return pd.DataFrame([results[n].__dict__ for n in sorted(results)],
-                                columns=[f.name for f in fields(DocumentResult)])
+            positions = sorted(results)
+            frame = pd.DataFrame([results[n].__dict__ for n in positions],
+                                 columns=[f.name for f in fields(DocumentResult)])
+            for column in columns:
+                frame[column] = df[column].iloc[positions].to_numpy()
+            return frame
         pool = None
         pending = set()
         submitted = set()
@@ -532,12 +541,13 @@ class DocumentDownloader:
         report = extraction_report(rows, len(urls), len(df))
         return {"data": out, "report": report} if return_report else out
 
-    def _download_batch_url(self, url, identifier, destinations):
+    def _download_batch_url(self, url, identifier, destinations, folder):
+        self._batch_state.folder = folder
         self._batch_state.destinations = destinations
         try:
             return self.download_url(url, document_id=identifier)
         finally:
-            del self._batch_state.destinations
+            del self._batch_state.folder, self._batch_state.destinations
 
     def download_from_df(
         self,
@@ -546,6 +556,7 @@ class DocumentDownloader:
         results_csv: Optional[Union[str, pathlib.Path]] = None,
         *,
         id_col: Optional[str] = None,
+        folder_cols: Optional[Union[str, Sequence[str]]] = None,
         return_report: bool = False,
         show_progress: bool = False,
     ) -> Union[pd.DataFrame, Dict[str, object]]:
@@ -561,7 +572,10 @@ class DocumentDownloader:
             Optional results CSV destination, separate from document paths.
         id_col:
             Optional column of unique filename-safe string or integer IDs.
-            Omit to retain URL-hash naming. IDs are validated before requests.
+            Omit to retain URL-hash naming. IDs are unique within each destination folder.
+        folder_cols:
+            Column name or ordered column names forming subfolders under output_dir.
+            Files go directly inside the chosen folder. Group values are included in results.
 
         return_report:
             Return data plus per-task rows and summary tables when True.
@@ -575,7 +589,7 @@ class DocumentDownloader:
             actual path, status, hash, and controlled errors. Parallel results
             may arrive in completion order.
         """
-        return self.download_from_dataframe(df=df, url_col=url_col, results_csv=results_csv, id_col=id_col,
+        return self.download_from_dataframe(df=df, url_col=url_col, results_csv=results_csv, id_col=id_col, folder_cols=folder_cols,
             return_report=return_report, show_progress=show_progress)
 
     def _resolve_url(self, url: str) -> str:
@@ -610,13 +624,38 @@ def _validate_document_id(value) -> str:
     return value
 
 
-def _document_ids(df: pd.DataFrame, id_col: Optional[str]) -> list:
+def _document_layout(df, folder_cols, id_col, output_dir):
+    columns = [folder_cols] if isinstance(folder_cols, str) else list(folder_cols or ())
+    if len(set(columns)) != len(columns) or any(col not in df for col in columns):
+        raise ValueError("Folder columns must exist and be unique.")
+    if set(columns).intersection(f.name for f in fields(DocumentResult)):
+        raise ValueError("Folder column conflicts with a download result column.")
+    if not columns:
+        folders = [None] * len(df)
+        return columns, folders, _document_ids(df, id_col, folders)
+    folders = []
+    spelling = {}
+    root = pathlib.Path(output_dir).resolve()
+    for values in df[columns].itertuples(index=False, name=None):
+        directory = root
+        for value in values:
+            directory = directory / _validate_document_id(value)
+            folded = str(directory).casefold()
+            if spelling.setdefault(folded, str(directory)) != str(directory):
+                raise ValueError("Folder names differ only by case.")
+            if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+                raise ValueError("Group folders must be directories within output_dir.")
+        folders.append(directory)
+    return columns, folders, _document_ids(df, id_col, folders)
+
+
+def _document_ids(df: pd.DataFrame, id_col: Optional[str], folders) -> list:
     if id_col is None:
         return [None] * len(df)
     if not df.columns.is_unique or id_col not in df.columns:
         raise ValueError("Document table requires a unique configured ID column.")
     ids = [_validate_document_id(value) for value in df[id_col].tolist()]
-    if len({value.casefold() for value in ids}) != len(ids):
+    if len({(folder, value.casefold()) for folder, value in zip(folders, ids)}) != len(ids):
         raise ValueError("Document IDs must be unique, including case-insensitive comparisons.")
     return ids
 
